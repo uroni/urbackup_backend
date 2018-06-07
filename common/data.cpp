@@ -588,7 +588,8 @@ bool CRData::getStr2(std::string *ret)
 		return false;
 	}
 
-	if (strlen>10 * 1024 * 1024)
+	if (strlen>10 * 1024 * 1024
+		|| strlen<0)
 	{
 		return false;
 	}
