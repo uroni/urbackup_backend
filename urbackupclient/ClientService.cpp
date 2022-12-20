@@ -2092,6 +2092,7 @@ void ClientConnector::replaceSettings(const std::string &pData)
 					}
 
 					new_data += new_key + ".client=" + val + "\n";
+					add_new_keys.push_back(new_key + ".client");
 
 					if (new_use == c_use_value_client)
 					{
