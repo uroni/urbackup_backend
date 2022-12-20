@@ -2053,6 +2053,7 @@ void ClientConnector::replaceSettings(const std::string &pData)
 				}
 				else
 				{
+					bool use_old_val = false;
 					if (new_key == "internet_mode_enabled" ||
 						new_key == "internet_server" ||
 						new_key == "internet_server_port" ||
@@ -2064,7 +2065,7 @@ void ClientConnector::replaceSettings(const std::string &pData)
 					}
 					else
 					{
-						skip_new_keys.push_back(new_key);
+						use_old_val = true;
 					}
 
 					int old_use = old_settings->getValue(new_key + ".use", c_use_group);
@@ -2072,8 +2073,6 @@ void ClientConnector::replaceSettings(const std::string &pData)
 					int64 new_use_lm = Server->getTimeSeconds();
 					if (old_use_lm == new_use_lm)
 						++new_use_lm;
-					std::string old_client_val;
-					old_settings->getValue(new_key +".client", &old_client_val);
 
 					int new_use = c_use_value_client;
 
@@ -2090,6 +2089,19 @@ void ClientConnector::replaceSettings(const std::string &pData)
 						add_new_keys.push_back(new_key + ".use");
 						new_data += new_key + ".use_lm=" + convert(new_use_lm) + "\n";
 						add_new_keys.push_back(new_key + ".use_lm");
+					}
+
+					new_data += new_key + ".client=" + val + "\n";
+
+					if (new_use == c_use_value_client)
+					{
+						new_data += new_key + "=" + val + "\n";
+						use_old_val = false;
+					}
+
+					if (use_old_val)
+					{
+						skip_new_keys.push_back(new_key);
 					}
 				}
 			}
