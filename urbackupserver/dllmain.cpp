@@ -953,7 +953,7 @@ DLLEXPORT void LoadActions(IServer* pServer)
 			}
 
 			InternetService* internet_service = new InternetService(backup_server);
-			Server->StartCustomStreamService(internet_service, "InternetService", port, internet_bind_target);
+			Server->StartCustomStreamService(internet_service, "InternetService", port, -1, internet_bind_target);
 
 			if (Server->getServerParameter("internet_disable_websocket") != "1")
 			{
