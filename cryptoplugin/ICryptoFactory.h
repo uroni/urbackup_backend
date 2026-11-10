@@ -49,4 +49,7 @@ public:
 	virtual bool verifyProofOfWork(const std::string &challenge, const std::string &proof, unsigned int difficulty) = 0;
 
 	virtual bool convertOpenSslSig(const std::string& pubkeyFn, const std::string& sigFn, const std::string& outFn) = 0;
+
+	//Compares a and b in time independent of their content (only the length may leak)
+	virtual bool constantTimeCompare(const std::string& a, const std::string& b) = 0;
 };

@@ -32,5 +32,6 @@ public:
 	virtual std::string performProofOfWork(const std::string &challenge, unsigned int difficulty);
 	virtual bool verifyProofOfWork(const std::string &challenge, const std::string &proof, unsigned int difficulty);
 	virtual bool convertOpenSslSig(const std::string& pubkeyFn, const std::string& sigFn, const std::string& outFn) override;
+	virtual bool constantTimeCompare(const std::string& a, const std::string& b) override;
 	
 };

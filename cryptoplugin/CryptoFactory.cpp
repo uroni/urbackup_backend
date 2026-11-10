@@ -476,6 +476,15 @@ bool CryptoFactory::verifyProofOfWork(const std::string &challenge, const std::s
     return get_num_zero_bits(hash) >= difficulty;
 }
 
+bool CryptoFactory::constantTimeCompare(const std::string& a, const std::string& b)
+{
+	if (a.size() != b.size())
+		return false;
+
+	return CryptoPP::VerifyBufsEqual(reinterpret_cast<const byte*>(a.data()),
+		reinterpret_cast<const byte*>(b.data()), a.size());
+}
+
 bool CryptoFactory::convertOpenSslSig(const std::string& pubkeyFn, const std::string& sigFn, const std::string& outFn)
 {
 	std::string derSignature, p1363Signature;
