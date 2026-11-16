@@ -292,6 +292,56 @@ namespace
 		}
 	}
 
+	bool assemble_disk_vhd(const std::string& fn, const std::string& output)
+	{
+		std::auto_ptr<IVHDFile> in(open_device_file(fn));
+		if (in.get() == NULL || !in->isOpen())
+		{
+			Server->Log("Error opening VHD-File \"" + fn + "\"", LL_ERROR);
+			return false;
+		}
+
+		int64 total_size = in->getSize();
+
+		std::auto_ptr<IVHDFile> vhdout(open_device_file(output, false, total_size, std::string(), true));
+		if (vhdout.get() == NULL || !vhdout->isOpen())
+		{
+			Server->Log("Error opening output VHD(X)-File \"" + output + "\"", LL_ERROR);
+			return false;
+		}
+
+		Server->Log("Writing whole disk image " + fn + " into output VHD(x)... length=" + PrettyPrintBytes(total_size));
+
+		std::vector<char> buf(32768);
+		for (int64 pos = 0; pos < total_size; pos += buf.size())
+		{
+			_u32 toread = static_cast<_u32>((std::min)(static_cast<int64>(buf.size()), total_size - pos));
+
+			if (vhd_range_has_sector(in.get(), pos, toread))
+			{
+				size_t read;
+				if (!in->Seek(pos)
+					|| !in->Read(buf.data(), toread, read)
+					|| read != toread)
+				{
+					Server->Log("Error reading from input VHD file", LL_ERROR);
+					return false;
+				}
+
+				if (!vhdout->Seek(pos)
+					|| vhdout->Write(buf.data(), toread) != toread)
+				{
+					Server->Log("Error writing to VHD output file", LL_ERROR);
+					return false;
+				}
+			}
+
+			show_progress(pos + toread, total_size);
+		}
+
+		return true;
+	}
+
 	bool assemble_vhd(const std::vector<std::string>& fn, const std::string& output)
 	{
 		//This function leaks currently. Do exit program after function!
@@ -300,6 +350,20 @@ namespace
 		{
 			Server->Log("No input VHD(X)", LL_ERROR);
 			return false;
+		}
+
+		for (size_t i = 0; i < fn.size(); ++i)
+		{
+			if (is_disk_mbr(fn[i] + ".mbr"))
+			{
+				if (fn.size() > 1)
+				{
+					Server->Log("Image " + fn[i] + " is a whole disk image. It cannot be assembled together with other images.", LL_ERROR);
+					return false;
+				}
+
+				return assemble_disk_vhd(fn[i], output);
+			}
 		}
 
 		std::vector<SMBRData> mbrdatas;
