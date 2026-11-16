@@ -56,6 +56,11 @@
 #define _atoi64 atoll
 #endif
 
+#ifdef __linux__
+#include <sys/ioctl.h>
+#include <sys/mount.h>
+#endif
+
 #ifdef _WIN32
 #define UPDATE_FILE_PREFIX ""
 #define UPDATE_SIGNATURE_PREFIX ""
@@ -2897,7 +2902,7 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 
 	parseDevicePartNumber(real_dl, dev_fn, dev_num.DeviceNumber, dev_num.PartitionNumber);
 
-	IFile* dev = Server->openFile(dev_fn, MODE_READ_DEVICE);
+	IFsFile* dev = Server->openFile(dev_fn, MODE_READ_DEVICE);
 	if (dev == NULL)
 	{
 		errmsg = "Error opening Device " + dev_fn + ". " + os_last_error_str();
@@ -2906,7 +2911,22 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 	}
 	std::auto_ptr<IFile> dev_delete(dev);
 
-	std::string gpt_header = dev->Read(512LL, 512, NULL);
+#ifdef __linux__
+	int r_logical_sector_size = 0;
+	if (ioctl(dev->getOsHandle(), BLKSSZGET, &r_logical_sector_size) == 0
+		&& r_logical_sector_size > 0
+		&& (r_logical_sector_size & (r_logical_sector_size - 1)) == 0)
+	{
+		logical_sector_size = r_logical_sector_size;
+	}
+	else
+	{
+		Server->Log("Getting logical sector size of " + dev_fn + " failed. Assuming " + convert(logical_sector_size) +
+			" bytes. " + os_last_error_str(), LL_WARNING);
+	}
+#endif
+
+	std::string gpt_header = dev->Read(static_cast<int64>(logical_sector_size), logical_sector_size, NULL);
 
 	if (next(gpt_header, 0, "EFI PART"))
 	{
