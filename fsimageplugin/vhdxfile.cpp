@@ -2482,7 +2482,7 @@ bool VHDXFile::allocateBatBlockFull(int64 block)
 		next_payload_pos += block_size;
 	}
 
-	if (new_pos > file->Size())
+	if (new_pos + block_size > file->Size())
 	{
 		allocated_size = new_pos + block_size + allocate_size_add_size;
 
