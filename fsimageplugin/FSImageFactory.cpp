@@ -206,6 +206,7 @@ namespace
 			IFSImageFactory::SPartition part;
 			part.offset = cpart->start_sector*c_sector_size;
 			part.length = cpart->nr_sector*c_sector_size;
+			part.number = static_cast<int>(i) + 1;
 			ret.push_back(part);
 		}
 
@@ -275,6 +276,7 @@ namespace
 			IFSImageFactory::SPartition new_part;
 			new_part.offset = cpart->first_lba*c_sector_size;
 			new_part.length = (cpart->last_lba - cpart->first_lba + 1)*c_sector_size;
+			new_part.number = static_cast<int>(i) + 1;
 			ret.push_back(new_part);
 		}
 		return ret;
@@ -303,6 +305,7 @@ namespace
 			IFSImageFactory::SPartition new_part;
 			new_part.offset = cpart->first_lba*c_sector_size;
 			new_part.length = (cpart->last_lba - cpart->first_lba + 1)*c_sector_size;
+			new_part.number = static_cast<int>(i) + 1;
 			ret.push_back(new_part);
 		}
 		return ret;
