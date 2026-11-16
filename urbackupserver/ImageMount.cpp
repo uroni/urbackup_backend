@@ -754,6 +754,16 @@ void ImageMount::mount_image_thread(int backupid, int partition)
 
 			bool gpt_style;
 			std::vector<IFSImageFactory::SPartition> partitions = image_fak->readPartitions(vhdfile.get(), 0, gpt_style);
+			if (!gpt_style)
+			{
+				//Disk images do not store the logical sector size of the disk. Probe for 4Kn GPT
+				bool gpt_style_4k;
+				std::vector<IFSImageFactory::SPartition> partitions_4k = image_fak->readPartitions(vhdfile.get(), 0, gpt_style_4k, 4096);
+				if (gpt_style_4k)
+				{
+					partitions = partitions_4k;
+				}
+			}
 
 			if (partition < partitions.size())
 			{

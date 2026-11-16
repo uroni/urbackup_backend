@@ -1024,6 +1024,17 @@ namespace backupaccess
 				{
 					bool gpt_style;
 					partitions = image_fak->readPartitions(vhdfile.get(), 0, gpt_style);
+					if (!gpt_style)
+					{
+						//Disk images do not store the logical sector size of the disk. Probe for 4Kn GPT
+						bool gpt_style_4k;
+						std::vector<IFSImageFactory::SPartition> partitions_4k = image_fak->readPartitions(vhdfile.get(), 0, gpt_style_4k, 4096);
+						if (gpt_style_4k)
+						{
+							partitions = partitions_4k;
+							gpt_style = true;
+						}
+					}
 					ret.set("part_table", gpt_style ? "GPT" : "MBR");
 				}
 			}
