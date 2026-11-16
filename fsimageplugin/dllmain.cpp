@@ -410,9 +410,9 @@ namespace
 		int64 curr_pos=0;
 
 		std::auto_ptr<IVHDFile> vhdout(open_device_file(output, false, total_size, std::string(), true));
-		IFile* vhdout_file = reinterpret_cast<IFile*>(vhdout.get());
+		IFile* vhdout_file = dynamic_cast<IFile*>(vhdout.get());
 
-		if (vhdout.get()==NULL || !vhdout->isOpen())
+		if (vhdout.get()==NULL || vhdout_file==NULL || !vhdout->isOpen())
 		{
 			Server->Log("Error opening output VHD(X)-File \"" + output + "\"", LL_ERROR);
 			return false;
