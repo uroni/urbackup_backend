@@ -2663,6 +2663,8 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 	BOOL b=DeviceIoControl(hVolume, IOCTL_STORAGE_GET_DEVICE_NUMBER, NULL, 0, &dev_num, sizeof(STORAGE_DEVICE_NUMBER), &ret_bytes, NULL);
 	
 	bool dynamic_volume=false;
+	//Byte offset of the volume on the disk, if it is a single partition (-1 if unknown)
+	int64 partition_start = -1;
 	if(b==FALSE)
 	{
 		errmsg="DeviceIoControl IOCTL_STORAGE_GET_DEVICE_NUMBER failed. Volume: '"+dl+"'";
@@ -2699,6 +2701,11 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 
 		if(vde->NumberOfDiskExtents>0)
 		{
+			if(!dynamic_volume && vde->NumberOfDiskExtents==1)
+			{
+				partition_start = vde->Extents[0].StartingOffset.QuadPart;
+			}
+
 			HANDLE hDevice=CreateFileW(Server->ConvertToWchar("\\\\.\\PhysicalDrive"+convert((int)vde->Extents[0].DiskNumber)).c_str(), GENERIC_READ, FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 			if(hDevice==INVALID_HANDLE_VALUE)
 			{
@@ -2830,6 +2837,47 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 	std::string fi_serial = convert((_i64)voln_sern);
 	std::string volume_name = Server->ConvertFromWchar(voln);
 	std::string fi_name = Server->ConvertFromWchar(fsn);
+
+	IFile *dev=Server->openFile("\\\\.\\PhysicalDrive"+convert((int)dev_num.DeviceNumber), MODE_READ_DEVICE);
+
+	if(dev==NULL)
+	{
+		errmsg="Error opening Device "+convert((int)dev_num.DeviceNumber)+". "+ os_last_error_str();
+		Server->Log(errmsg, LL_ERROR);
+		return false;
+	}
+	std::auto_ptr<IFile> dev_delete(dev);
+
+	if(gpt_style && partition_start>=0)
+	{
+		//The Windows partition number is not necessarily the index of the partition in the GPT
+		//(e.g. partitions created at runtime get the next free number). Restore and assembling
+		//use it as GPT slot (like /dev/sdaN on Linux), so look up the slot via the partition offset.
+		bool gpt_style2;
+		std::vector<IFSImageFactory::SPartition> parts = image_fak->readPartitions(dev, gpt_style2);
+
+		int gpt_slot = -1;
+		for(size_t i=0;i<parts.size();++i)
+		{
+			if(parts[i].offset==partition_start)
+			{
+				gpt_slot = parts[i].number;
+				break;
+			}
+		}
+
+		if(gpt_slot==-1)
+		{
+			Server->Log("Could not find GPT entry of volume '"+dl+"' at offset "+convert(partition_start)+
+				". Using Windows partition number "+convert((int)dev_num.PartitionNumber), LL_WARNING);
+		}
+		else if(gpt_slot!=static_cast<int>(dev_num.PartitionNumber))
+		{
+			Server->Log("Volume '"+dl+"' has Windows partition number "+convert((int)dev_num.PartitionNumber)+
+				" but is GPT entry "+convert(gpt_slot)+". Using GPT entry number.", LL_INFO);
+			dev_num.PartitionNumber = gpt_slot;
+		}
+	}
 #else //_WIN32
 	struct
 	{
@@ -2883,18 +2931,6 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 	mbr.addString(fi_serial);
 	mbr.addString(volume_name);
 	mbr.addString(fi_name);
-
-#ifdef _WIN32
-	IFile *dev=Server->openFile("\\\\.\\PhysicalDrive"+convert((int)dev_num.DeviceNumber), MODE_READ_DEVICE);
-
-	if(dev==NULL)
-	{
-		errmsg="Error opening Device "+convert((int)dev_num.DeviceNumber)+". "+ os_last_error_str();
-		Server->Log(errmsg, LL_ERROR);
-		return false;
-	}
-	std::auto_ptr<IFile> dev_delete(dev);
-#endif
 
 	dev->Seek(0);
 	std::string mbr_bytes=dev->Read(512);
