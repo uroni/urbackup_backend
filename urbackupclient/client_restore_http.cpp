@@ -462,7 +462,8 @@ ACTION_IMPL(get_partition)
 
 	bool t_gpt_style;
 	std::vector<IFSImageFactory::SPartition> partitions 
-		= image_fak->readPartitions(mbrdata.mbr_data, mbrdata.gpt_header, mbrdata.gpt_table, t_gpt_style);
+		= image_fak->readPartitions(mbrdata.mbr_data, mbrdata.gpt_header, mbrdata.gpt_table, t_gpt_style,
+			mbrdata.getSectorSize());
 
 	std::string seldrive = POST["out_device"];
 

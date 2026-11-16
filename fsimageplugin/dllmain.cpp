@@ -365,7 +365,7 @@ namespace
 
 		bool gpt_style = false;
 		std::vector<IFSImageFactory::SPartition> partitions = img_fak.readPartitions(mbrdata.mbr_data,
-			mbrdata.gpt_header, mbrdata.gpt_table, gpt_style);
+			mbrdata.gpt_header, mbrdata.gpt_table, gpt_style, mbrdata.getSectorSize());
 
 		for(size_t i=0;i<fn.size();++i)
 		{

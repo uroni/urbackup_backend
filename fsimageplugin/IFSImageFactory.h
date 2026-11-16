@@ -64,10 +64,10 @@ public:
 
 	virtual bool initializeImageMounting() = 0;
 
-	virtual std::vector<SPartition> readPartitions(IVHDFile *vhd, int64 offset, bool& gpt_style) = 0;
+	virtual std::vector<SPartition> readPartitions(IVHDFile *vhd, int64 offset, bool& gpt_style, const unsigned int sector_size = 512) = 0;
 
-	virtual std::vector<SPartition> readPartitions(IFile* dev, bool& gpt_style) = 0;
+	virtual std::vector<SPartition> readPartitions(IFile* dev, bool& gpt_style, const unsigned int sector_size = 512) = 0;
 
-	virtual std::vector<SPartition> readPartitions(const std::string& mbr, 
-		const std::string& gpt_header, const std::string& gpt_table, bool& gpt_style) = 0;
+	virtual std::vector<SPartition> readPartitions(const std::string& mbr,
+		const std::string& gpt_header, const std::string& gpt_table, bool& gpt_style, const unsigned int sector_size = 512) = 0;
 };

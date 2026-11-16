@@ -191,10 +191,9 @@ namespace
 	};
 #pragma pack(pop)
 
-	std::vector<IFSImageFactory::SPartition> readPartitionsMBR(const std::string& mbr)
+	std::vector<IFSImageFactory::SPartition> readPartitionsMBR(const std::string& mbr, const int64 c_sector_size)
 	{
 		const MBRPartition* partitions = reinterpret_cast<const MBRPartition*>(&mbr[446]);
-		const int64 c_sector_size = 512;
 
 		std::vector<IFSImageFactory::SPartition> ret;
 		for (size_t i = 0; i < 4; ++i)
@@ -246,10 +245,9 @@ namespace
 	};
 #pragma pack(pop)
 
-	std::vector<IFSImageFactory::SPartition> readPartitionsGPT(IFile* dev, const std::string& gpt_header)
+	std::vector<IFSImageFactory::SPartition> readPartitionsGPT(IFile* dev, const std::string& gpt_header, const int64 c_sector_size)
 	{
 		const EfiHeader* efi_header = reinterpret_cast<const EfiHeader*>(&gpt_header[0]);
-		const int64 c_sector_size = 512;
 
 		int64 table_pos = efi_header->partition_table_lba*c_sector_size;
 
@@ -284,10 +282,9 @@ namespace
 		return ret;
 	}
 
-	std::vector<IFSImageFactory::SPartition> readPartitionsGPT(const std::string& gpt_table, const std::string& gpt_header)
+	std::vector<IFSImageFactory::SPartition> readPartitionsGPT(const std::string& gpt_table, const std::string& gpt_header, const int64 c_sector_size)
 	{
 		const EfiHeader* efi_header = reinterpret_cast<const EfiHeader*>(&gpt_header[0]);
-		const int64 c_sector_size = 512;
 
 		char partition_type_guid_empty[16] = {};
 
@@ -675,49 +672,49 @@ bool FSImageFactory::initializeImageMounting()
 #endif
 }
 
-std::vector<IFSImageFactory::SPartition> FSImageFactory::readPartitions(IVHDFile * vhd, int64 offset, bool& gpt_style)
+std::vector<IFSImageFactory::SPartition> FSImageFactory::readPartitions(IVHDFile * vhd, int64 offset, bool& gpt_style, const unsigned int sector_size)
 {
 	FileWrapper dev(vhd, offset);
-	return readPartitions(&dev, gpt_style);
+	return readPartitions(&dev, gpt_style, sector_size);
 }
 
-std::vector<FSImageFactory::SPartition> FSImageFactory::readPartitions(IFile* dev, bool& gpt_style)
+std::vector<FSImageFactory::SPartition> FSImageFactory::readPartitions(IFile* dev, bool& gpt_style, const unsigned int sector_size)
 {
 	gpt_style = false;
 
 	std::string mbr = dev->Read(0LL, 512, NULL);
-	std::string gpt_header = dev->Read(512LL, 512, NULL);
+	std::string gpt_header = dev->Read(static_cast<int64>(sector_size), 512, NULL);
 
 	if (next(gpt_header, 0, "EFI PART"))
 	{
 		gpt_style = true;
-		return readPartitionsGPT(dev, gpt_header);
+		return readPartitionsGPT(dev, gpt_header, sector_size);
 	}
 	else if (mbr.size() >= 512
 		&& static_cast<unsigned char>(mbr[510]) == 0x55
 		&& static_cast<unsigned char>(mbr[511]) == 0xAA)
 	{
-		return readPartitionsMBR(mbr);
+		return readPartitionsMBR(mbr, sector_size);
 	}
 
 	return std::vector<IFSImageFactory::SPartition>();
 }
 
 std::vector<IFSImageFactory::SPartition> FSImageFactory::readPartitions(const std::string& mbr,
-	const std::string& gpt_header, const std::string& gpt_table, bool& gpt_style)
+	const std::string& gpt_header, const std::string& gpt_table, bool& gpt_style, const unsigned int sector_size)
 {
 	gpt_style = false;
 
 	if (next(gpt_header, 0, "EFI PART"))
 	{
 		gpt_style = true;
-		return readPartitionsGPT(gpt_table, gpt_header);
+		return readPartitionsGPT(gpt_table, gpt_header, sector_size);
 	}
 	else if (mbr.size() >= 512
 		&& static_cast<unsigned char>(mbr[510]) == 0x55
 		&& static_cast<unsigned char>(mbr[511]) == 0xAA)
 	{
-		return readPartitionsMBR(mbr);
+		return readPartitionsMBR(mbr, sector_size);
 	}
 
 	return std::vector<IFSImageFactory::SPartition>();

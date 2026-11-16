@@ -2931,7 +2931,8 @@ void restore_wizard(void)
 						system(("echo -e \"w\\nY\\nY\" | gdisk " + seldrive).c_str());
 
 						bool t_gpt_style;
-						partitions = image_fak->readPartitions(mbrdata.mbr_data, mbrdata.gpt_header, mbrdata.gpt_table, t_gpt_style);
+						partitions = image_fak->readPartitions(mbrdata.mbr_data, mbrdata.gpt_header, mbrdata.gpt_table, t_gpt_style,
+							mbrdata.getSectorSize());
 					}
 					else
 					{

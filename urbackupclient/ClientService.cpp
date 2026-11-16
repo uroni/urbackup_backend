@@ -2540,10 +2540,10 @@ namespace
 		return true;
 	}
 
-	bool check_partition_used(IFile* dev, int64 offset, int64 length)
+	bool check_partition_used(IFile* dev, int64 offset, int64 length, const unsigned int sector_size)
 	{
 		bool gpt_style2;
-		std::vector<IFSImageFactory::SPartition> parts = image_fak->readPartitions(dev, gpt_style2);
+		std::vector<IFSImageFactory::SPartition> parts = image_fak->readPartitions(dev, gpt_style2, sector_size);
 
 		for (size_t i = 0; i < parts.size(); ++i)
 		{
@@ -2854,7 +2854,7 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 		//(e.g. partitions created at runtime get the next free number). Restore and assembling
 		//use it as GPT slot (like /dev/sdaN on Linux), so look up the slot via the partition offset.
 		bool gpt_style2;
-		std::vector<IFSImageFactory::SPartition> parts = image_fak->readPartitions(dev, gpt_style2);
+		std::vector<IFSImageFactory::SPartition> parts = image_fak->readPartitions(dev, gpt_style2, logical_sector_size);
 
 		int gpt_slot = -1;
 		for(size_t i=0;i<parts.size();++i)
@@ -3078,7 +3078,7 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 
 	if (!gpt_style
 		&& mbr_bytes.find("VeraCrypt Boot Loader") != std::string::npos
-		&& !check_partition_used(dev, 512, 63*512) )
+		&& !check_partition_used(dev, 512, 63*512, logical_sector_size) )
 	{
 		std::string veracrypt_data = dev->Read(512LL, 63 * 512);
 		mbr.addVarInt(512);
@@ -3086,7 +3086,7 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 	}
 	else if (!gpt_style
 		&& mbr_bytes.find("GRUB") != std::string::npos
-		&& !check_partition_used(dev, 512, 63 * 512) )
+		&& !check_partition_used(dev, 512, 63 * 512, logical_sector_size) )
 	{
 		std::string grub_stage_1_5 = dev->Read(512LL, 63 * 512);
 		if (grub_stage_1_5.find("Geom") != std::string::npos

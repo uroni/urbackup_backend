@@ -127,6 +127,19 @@ public:
 		return has_error;
 	}
 
+	//Logical sector size of the disk. The GPT header is at LBA 1
+	unsigned int getSectorSize(void)
+	{
+		if (gpt_style
+			&& gpt_header_pos >= 512
+			&& gpt_header_pos <= 64 * 1024
+			&& (gpt_header_pos & (gpt_header_pos - 1)) == 0)
+		{
+			return static_cast<unsigned int>(gpt_header_pos);
+		}
+		return 512;
+	}
+
 	std::string infoString(void)
 	{
 		std::string ret;
