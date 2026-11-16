@@ -250,18 +250,21 @@ namespace
 		const EfiHeader* efi_header = reinterpret_cast<const EfiHeader*>(&gpt_header[0]);
 
 		int64 table_pos = efi_header->partition_table_lba*c_sector_size;
+		int64 table_size = static_cast<int64>(efi_header->num_parition_entries)*efi_header->partition_entry_size;
+		//Read whole sectors (raw devices with 4K sectors do not allow smaller reads)
+		std::string gpt_table = dev->Read(table_pos, static_cast<_u32>(((table_size + c_sector_size - 1) / c_sector_size)*c_sector_size));
 
 		char partition_type_guid_empty[16] = {};
 
 		std::vector<IFSImageFactory::SPartition> ret;
 		for (_u32 i = 0; i < efi_header->num_parition_entries; ++i)
 		{
-			std::string table_entry = dev->Read(table_pos, efi_header->partition_entry_size);
+			size_t entry_pos = static_cast<size_t>(i)*efi_header->partition_entry_size;
+			std::string table_entry = entry_pos < gpt_table.size() ? gpt_table.substr(entry_pos, efi_header->partition_entry_size) : std::string();
 			if (table_entry.size() < sizeof(GPTPartition))
 			{
 				continue;
 			}
-			table_pos += efi_header->partition_entry_size;
 
 			const GPTPartition* cpart = reinterpret_cast<const GPTPartition*>(table_entry.data());
 
@@ -682,8 +685,8 @@ std::vector<FSImageFactory::SPartition> FSImageFactory::readPartitions(IFile* de
 {
 	gpt_style = false;
 
-	std::string mbr = dev->Read(0LL, 512, NULL);
-	std::string gpt_header = dev->Read(static_cast<int64>(sector_size), 512, NULL);
+	std::string mbr = dev->Read(0LL, sector_size, NULL);
+	std::string gpt_header = dev->Read(static_cast<int64>(sector_size), sector_size, NULL);
 
 	if (next(gpt_header, 0, "EFI PART"))
 	{
