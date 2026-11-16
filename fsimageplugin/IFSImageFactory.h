@@ -24,9 +24,11 @@ public:
 	struct SPartition
 	{
 		SPartition()
-			: offset(-1), length(0) {}
+			: offset(-1), length(0), number(-1) {}
 		int64 offset;
 		int64 length;
+		//One-based partition number (MBR slot / GPT entry index), i.e. N in /dev/sdaN
+		int number;
 	};
 
 	virtual IFilesystem *createFilesystem(const std::string &pDev, EReadaheadMode read_ahead,
