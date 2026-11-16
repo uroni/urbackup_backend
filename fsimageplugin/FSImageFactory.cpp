@@ -707,8 +707,8 @@ std::vector<IFSImageFactory::SPartition> FSImageFactory::readPartitions(const st
 
 	if (next(gpt_header, 0, "EFI PART"))
 	{
-		return readPartitionsGPT(gpt_table, gpt_header);
 		gpt_style = true;
+		return readPartitionsGPT(gpt_table, gpt_header);
 	}
 	else if (mbr.size() >= 512
 		&& static_cast<unsigned char>(mbr[510]) == 0x55
