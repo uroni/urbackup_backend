@@ -2755,33 +2755,30 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 				return false;
 			}
 
-			if(gpt_style)
+			STORAGE_PROPERTY_QUERY query = {};
+			query.PropertyId = StorageAccessAlignmentProperty;
+			query.QueryType = PropertyStandardQuery;
+
+			STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR alignment_descriptor;
+			
+			b=DeviceIoControl( hVolume, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query), 
+				&alignment_descriptor, sizeof(alignment_descriptor), 
+				&ret_bytes,	NULL);
+
+			if(b==FALSE)
 			{
-				STORAGE_PROPERTY_QUERY query = {};
-				query.PropertyId = StorageAccessAlignmentProperty;
-				query.QueryType = PropertyStandardQuery;
-
-				STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR alignment_descriptor;
-				
-				b=DeviceIoControl( hVolume, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query), 
-					&alignment_descriptor, sizeof(alignment_descriptor), 
-					&ret_bytes,	NULL);
-
-				if(b==FALSE)
-				{
-					Server->Log("Cannot get physical sector size of volume: '"+dl+". Assuming 512 bytes.", LL_WARNING);
-				}
-				else
-				{
-					unsigned int r_logical_sector_size = alignment_descriptor.BytesPerLogicalSector;
-
-					if( (r_logical_sector_size & (r_logical_sector_size-1))==0 &&
-						r_logical_sector_size!=0 )
-					{
-						logical_sector_size = r_logical_sector_size;
-					}
-				}				
+				Server->Log("Cannot get physical sector size of volume: '"+dl+". Assuming 512 bytes.", LL_WARNING);
 			}
+			else
+			{
+				unsigned int r_logical_sector_size = alignment_descriptor.BytesPerLogicalSector;
+
+				if( (r_logical_sector_size & (r_logical_sector_size-1))==0 &&
+					r_logical_sector_size!=0 )
+				{
+					logical_sector_size = r_logical_sector_size;
+				}
+			}				
 
 			if(dynamic_volume)
 			{
@@ -2953,7 +2950,11 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 	mbr.addString(fi_name);
 
 	dev->Seek(0);
-	std::string mbr_bytes=dev->Read(512);
+	std::string mbr_bytes=dev->Read(logical_sector_size);
+	if(mbr_bytes.size()>512)
+	{
+		mbr_bytes.resize(512);
+	}
 
 	mbr.addString(mbr_bytes);
 
