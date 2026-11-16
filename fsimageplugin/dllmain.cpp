@@ -229,11 +229,17 @@ namespace
 
 
 	IVHDFile* open_device_file(std::string device_verify, bool read_only=true, int64 dst_size = 0,
-		std::string parent_fn=std::string(), bool fast_mode=false)
+		std::string parent_fn=std::string(), bool fast_mode=false, const unsigned int new_sector_size=512)
 	{
 		std::string ext = strlower(findextension(device_verify));
 		if(ext=="vhd" || ext=="vhdz")
 		{
+			if (new_sector_size != 512)
+			{
+				Server->Log("VHD only supports 512 byte sectors. Disk has " + convert(new_sector_size) +
+					" byte sectors. Use VHDX instead.", LL_WARNING);
+			}
+
 			if(parent_fn.empty())
 				return new VHDFile(device_verify, read_only, dst_size, 2*1024*1024, fast_mode);
 			else
@@ -242,7 +248,7 @@ namespace
 		else if (ext == "vhdx" || ext == "vhdxz")
 		{
 			if (parent_fn.empty())
-				return new VHDXFile(device_verify, read_only, dst_size, 2 * 1024 * 1024, fast_mode);
+				return new VHDXFile(device_verify, read_only, dst_size, 2 * 1024 * 1024, fast_mode, false, 0, new_sector_size);
 			else
 				return new VHDXFile(device_verify, parent_fn, read_only, fast_mode);
 		}
@@ -424,7 +430,7 @@ namespace
 
 		int64 curr_pos=0;
 
-		std::auto_ptr<IVHDFile> vhdout(open_device_file(output, false, total_size, std::string(), true));
+		std::auto_ptr<IVHDFile> vhdout(open_device_file(output, false, total_size, std::string(), true, mbrdata.getSectorSize()));
 		IFile* vhdout_file = dynamic_cast<IFile*>(vhdout.get());
 
 		if (vhdout.get()==NULL || vhdout_file==NULL || !vhdout->isOpen())

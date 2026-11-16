@@ -802,13 +802,14 @@ namespace
 	}
 }
 
-VHDXFile::VHDXFile(const std::string& fn, bool pRead_only, uint64 pDstsize, unsigned int pBlocksize, bool fast_mode, bool compress, size_t compress_n_threads)
+VHDXFile::VHDXFile(const std::string& fn, bool pRead_only, uint64 pDstsize, unsigned int pBlocksize, bool fast_mode, bool compress, size_t compress_n_threads,
+	const unsigned int new_sector_size)
 	: dst_size(pDstsize), fast_mode(fast_mode), read_only(pRead_only), sector_bitmap_mutex(Server->createMutex()),
 	pending_sector_bitmaps_mutex(Server->createMutex()), finished(false),
 	log_sequence_num(1), spos(0), data_write_uuid_updated(false),
 	is_open(false), next_payload_mutex(Server->createMutex()), log_mutex(Server->createMutex())
 {
-	is_open = open(fn, compress, compress_n_threads);
+	is_open = open(fn, compress, compress_n_threads, new_sector_size);
 }
 
 VHDXFile::VHDXFile(const std::string& fn, const std::string& parent_fn, bool pRead_only,
@@ -838,7 +839,7 @@ VHDXFile::VHDXFile(const std::string& fn, const std::string& parent_fn, bool pRe
 		}
 	}
 
-	is_open = open(fn, compress, compress_n_threads);
+	is_open = open(fn, compress, compress_n_threads, 512);
 }
 
 VHDXFile::~VHDXFile()
@@ -1803,7 +1804,7 @@ bool VHDXFile::isCompressed() {
 	return file == compressed_file.get();
 }
 
-bool VHDXFile::createNew()
+bool VHDXFile::createNew(const unsigned int new_sector_size)
 {
 	memset(&curr_header, 0, sizeof(curr_header));
 	memcpy(&curr_header, "head", 4);
@@ -1821,7 +1822,7 @@ bool VHDXFile::createNew()
 
 	block_size = 1 * 1024 * 1024;
 	vhdx_params.BlockSize = block_size;
-	sector_size = 512;
+	sector_size = new_sector_size;
 
 	std::vector<char> ident = getFileIdentifier();
 
@@ -2532,7 +2533,7 @@ void VHDXFile::calcNextPayloadPos()
 	next_payload_pos = next_pos;
 }
 
-bool VHDXFile::open(const std::string& fn, bool compress, size_t compress_n_threads)
+bool VHDXFile::open(const std::string& fn, bool compress, size_t compress_n_threads, const unsigned int new_sector_size)
 {
 	backing_file_holder.reset(Server->openFile(fn, read_only ? MODE_READ : MODE_RW_CREATE));
 
@@ -2574,7 +2575,7 @@ bool VHDXFile::open(const std::string& fn, bool compress, size_t compress_n_thre
 			file = backing_file;
 		}
 
-		return createNew();
+		return createNew(new_sector_size);
 	}
 	else
 	{

@@ -56,7 +56,8 @@ class VHDXFile : public IVHDFile, public IFile
 {
 public:
 
-	VHDXFile(const std::string& fn, bool pRead_only, uint64 pDstsize, unsigned int pBlocksize = 2 * 1024 * 1024, bool fast_mode = false, bool compress = false, size_t compress_n_threads = 0);
+	VHDXFile(const std::string& fn, bool pRead_only, uint64 pDstsize, unsigned int pBlocksize = 2 * 1024 * 1024, bool fast_mode = false, bool compress = false, size_t compress_n_threads = 0,
+		const unsigned int new_sector_size = 512);
 	VHDXFile(const std::string& fn, const std::string& parent_fn, bool pRead_only, bool fast_mode = false, bool compress = false, uint64 pDstsize = 0, size_t compress_n_threads = 0);
 	~VHDXFile();
 
@@ -98,7 +99,7 @@ public:
 	bool isCompressed();
 
 private:
-	bool createNew();
+	bool createNew(const unsigned int new_sector_size);
 	bool updateHeader();
 	bool replayLog();
 	bool readHeader();
@@ -107,7 +108,7 @@ private:
 	bool readMeta();
 	bool allocateBatBlockFull(int64 block);
 	void calcNextPayloadPos();
-	bool open(const std::string& fn, bool compress, size_t compress_n_threads);
+	bool open(const std::string& fn, bool compress, size_t compress_n_threads, const unsigned int new_sector_size);
 	bool syncInt(bool full);
 
 	bool has_sector_int(int64 spos);
