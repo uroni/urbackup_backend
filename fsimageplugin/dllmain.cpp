@@ -419,7 +419,7 @@ namespace
 
 		if (gpt_style)
 		{
-			total_size = (std::max)(total_size, mbrdata.backup_gpt_header_pos + 512);
+			total_size = (std::max)(total_size, mbrdata.backup_gpt_header_pos + mbrdata.getSectorSize());
 		}
 
 		int64 curr_pos=0;
