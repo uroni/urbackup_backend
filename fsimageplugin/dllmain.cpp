@@ -350,9 +350,11 @@ namespace
 		
 		std::vector<IFile*> input_files;
 		std::vector<IFilesystem*> input_fs;
+		std::vector<IFSImageFactory::SPartition> input_partitions;
 
 		input_files.resize(fn.size());
 		input_fs.resize(fn.size());
+		input_partitions.resize(fn.size());
 
 		int64 total_copy_bytes = 0;
 		const int64 c_sector_size=512;
@@ -390,15 +392,28 @@ namespace
 				total_copy_bytes+=input_files[i]->Size();
 			}
 
-			if (mbrdatas[i].partition_number >= partitions.size())
+			//partition_number is one-based (MBR slot / GPT entry, like /dev/sdaN). The partition
+			//table may have gaps, so look the partition up by its number instead of its position.
+			bool found_partition = false;
+			for (size_t j = 0; j < partitions.size(); ++j)
 			{
-				Server->Log("Partitions number of input file " + fn[i] +
-					" larger than parsed partitions from MBR/GPT", LL_ERROR);
+				if (partitions[j].number == mbrdatas[i].partition_number)
+				{
+					input_partitions[i] = partitions[j];
+					found_partition = true;
+					break;
+				}
+			}
+
+			if (!found_partition)
+			{
+				Server->Log("Partition number " + convert(mbrdatas[i].partition_number) + " of input file " + fn[i] +
+					" not found in parsed partitions from MBR/GPT", LL_ERROR);
 				return false;
 			}
 
-			IFSImageFactory::SPartition partition = partitions[mbrdatas[i].partition_number];
-			
+			const IFSImageFactory::SPartition& partition = input_partitions[i];
+
 			total_size = (std::max)(total_size, partition.offset + partition.length);
 		}		
 
@@ -476,7 +491,7 @@ namespace
 
 		for(size_t i=0;i<fn.size();++i)
 		{
-			IFSImageFactory::SPartition cpart = partitions[mbrdatas[i].partition_number];
+			const IFSImageFactory::SPartition& cpart = input_partitions[i];
 
 			int64 out_pos = cpart.offset;
 			int64 max_pos = cpart.offset + cpart.length;
