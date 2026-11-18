@@ -80,6 +80,7 @@ PipeFile::PipeFile(const std::string& pCmd)
 	{
 		Server->Log("Error posix_spawn_file_actions_adddup2(1): " + convert(errno), LL_ERROR);
 		has_error=true;
+		posix_spawn_file_actions_destroy(&fa);
 		return;
 	}
 	
@@ -87,6 +88,7 @@ PipeFile::PipeFile(const std::string& pCmd)
 	{
 		Server->Log("Error posix_spawn_file_actions_adddup2(2): " + convert(errno), LL_ERROR);
 		has_error=true;
+		posix_spawn_file_actions_destroy(&fa);
 		return;
 	}
 	
@@ -96,11 +98,13 @@ PipeFile::PipeFile(const std::string& pCmd)
 	{
 		Server->Log("Error executing command: " + convert(errno), LL_ERROR);
 		has_error=true;
+		posix_spawn_file_actions_destroy(&fa);
 		return;
 	}
 	
 	close(stdout_pipe[1]);
 	close(stderr_pipe[1]);
+	posix_spawn_file_actions_destroy(&fa);
 
 	hStdout = stdout_pipe[0];
 	hStderr = stderr_pipe[0];

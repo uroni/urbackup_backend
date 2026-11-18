@@ -57,6 +57,7 @@
 #include <string.h>
 #include "create_files_index.h"
 #include <stack>
+#include <vector>
 #include "FullFileBackup.h"
 #include "IncrFileBackup.h"
 #include "ImageBackup.h"
@@ -3570,7 +3571,7 @@ std::string ClientMain::getSessionCompression(int& level)
 	return session_compressed;
 }
 
-bool ClientMain::run_script( std::string name, const std::string& params, logid_t logid)
+bool ClientMain::run_script( std::string name, const std::vector<std::string>& params, logid_t logid)
 {
 #ifdef _WIN32
 	name = name + ".bat";
@@ -3582,49 +3583,13 @@ bool ClientMain::run_script( std::string name, const std::string& params, logid_
 		return true;
 	}
 
-#ifdef _WIN32
-	//I ... waaa ... even ... :(
-	std::string quoted_script_name = greplace(" ", "\" \"", name);
-#else
-	std::string quoted_script_name = "\"" + greplace("\"", "\\\"", name) + "\"";
-#endif
-
-	quoted_script_name +=" "+params;
-
-	quoted_script_name +=" 2>&1";
-
-#ifdef _WIN32
-	FILE* fp = _wpopen(Server->ConvertToWchar(quoted_script_name).c_str(), L"rb");
-#else
-#ifdef __linux__
-	FILE* fp = popen(quoted_script_name.c_str(), "re");
-	if(!fp) fp = popen(quoted_script_name.c_str(), "r");
-#else
-	FILE* fp = popen(quoted_script_name.c_str(), "r");
-#endif
-#endif
-
-	if(!fp)
-	{
-		ServerLogger::Log(logid, "Could not open pipe for command "+name, LL_DEBUG);
-		return false;
-	}
+	std::vector<const char*> args;
+	args.reserve(params.size());
+	for(size_t i=0;i<params.size();++i)
+		args.push_back(params[i].c_str());
 
 	std::string output;
-	while(!feof(fp) && !ferror(fp))
-	{
-		char buf[4097];
-		size_t r = fread(buf, 1, 4096, fp);
-		buf[r]=0;
-		output+=buf;
-	}
-
-#ifdef _WIN32
-	int rc = _pclose(fp);
-#else
-	int rc = pclose(fp);
-#endif
-
+	int rc = os_popen(name, output, true, args);
 	if(rc!=0)
 	{
 		ServerLogger::Log(logid, "Script "+name+" had error (code "+convert(rc)+")", LL_ERROR);

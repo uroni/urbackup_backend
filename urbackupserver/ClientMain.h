@@ -227,7 +227,7 @@ public:
 		return curr_image_version;
 	}
 
-	static bool run_script(std::string name, const std::string& params, logid_t logid);
+	static bool run_script(std::string name, const std::vector<std::string>& params, logid_t logid);
 
 	void stopBackupRunning(bool file);
 

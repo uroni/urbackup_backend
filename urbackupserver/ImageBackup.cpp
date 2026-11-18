@@ -2583,8 +2583,13 @@ bool ImageBackup::runPostBackupScript(bool incr, const std::string& path, const 
 		script_name = "post_incr_imagebackup";
 	}
 
-	return ClientMain::run_script("urbackup" + os_file_sep() + script_name,
-		"\""+ path+"\" \"" + pLetter + "\" " + (success ? "1" : "0"), logid);
+	std::vector<std::string> args;
+	args.push_back(path);
+	args.push_back(pLetter);
+	args.push_back(success ? "1" : "0");
+
+	return ClientMain::run_script(Server->getServerWorkingDir() + os_file_sep() + "urbackup" + os_file_sep() + script_name,
+		args, logid);
 }
 
 bool ImageBackup::addBackupToDatabase(const std::string &pLetter, const std::string &pParentvhd, int incremental, int incremental_ref,

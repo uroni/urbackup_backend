@@ -2,32 +2,20 @@
 #include <stdio.h>
 #include <map>
 #include "../stringtools.h"
+#include "../urbackupcommon/os_functions.h"
 
 namespace
 {
-	std::string run_cmd(const std::string& cmd)
+	std::string run_cmd(const std::string& cmd, const std::string& arg)
 	{
-		FILE* f=popen(cmd.c_str(), "r");
-		if(f!=NULL)
-		{
-			std::string data;
-			char buf[1024];
-			while(!feof(f))
-			{
-				if(fgets(buf, 1024, f))
-				{
-					data+=buf;
-				}				
-			}
-			pclose(f);
-			return data;
-		}
-		return "";
+		std::string data;
+		os_popen(cmd, data, false, arg.c_str());
+		return data;
 	}
 
-	std::map<std::string, std::string> read_kv(const std::string& cmd)
+	std::map<std::string, std::string> read_kv(const std::string& cmd, const std::string& arg)
 	{
-		std::string data = run_cmd(cmd);
+		std::string data = run_cmd(cmd, arg);
 
 		std::map<std::string, std::string> ret;
 		int lc = linecount(data);
@@ -88,11 +76,11 @@ namespace
 
 std::string get_lin_os_version()
 {
-	std::string kernel = trim(run_cmd("uname -r"));
-	std::string arch = trim(run_cmd("uname -m"));
+	std::string kernel = trim(run_cmd("uname", "-r"));
+	std::string arch = trim(run_cmd("uname", "-m"));
 	std::string description;
 #ifndef __APPLE__
-	std::map<std::string, std::string> m = read_kv("lsb_release -a");
+	std::map<std::string, std::string> m = read_kv("lsb_release","-a");
 	description = m["description"];
 	
 	if(description.empty())

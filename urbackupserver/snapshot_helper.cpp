@@ -58,7 +58,7 @@ bool SnapshotHelper::createEmptyFilesystem(bool image, std::string clientname, s
 #ifdef _WIN32
 	return createEmptyFilesystemWindows(clientname, name, errmsg);
 #else
-	int rc=os_popen((helper_name + " " + convert(BackupServer::getSnapshotMethod(image)) + " create \""+(clientname)+"\" \""+(name)+"\" 2>&1").c_str(), errmsg);
+	int rc=os_popen(helper_name, errmsg, true, convert(BackupServer::getSnapshotMethod(image)).c_str(), "create", clientname.c_str(), name.c_str());
 	return rc==0;
 #endif
 }
@@ -68,7 +68,7 @@ bool SnapshotHelper::snapshotFileSystem(bool image, std::string clientname, std:
 #ifdef _WIN32
 	return snapshotFileSystemWindows(clientname, old_name, snapshot_name, errmsg);
 #else
-	int rc=os_popen((helper_name + " " + convert(BackupServer::getSnapshotMethod(image)) + " snapshot \""+(clientname)+"\" \""+(old_name)+"\" \""+(snapshot_name)+"\" 2>&1").c_str(), errmsg);
+	int rc=os_popen(helper_name, errmsg, true, convert(BackupServer::getSnapshotMethod(image)).c_str(), "snapshot", clientname.c_str(), old_name.c_str(), snapshot_name.c_str());
 	return rc==0;
 #endif
 }
@@ -83,7 +83,8 @@ bool SnapshotHelper::removeFilesystem(bool image, std::string clientname, std::s
 		name.find(".startup-del") != std::string::npos)
 		name = greplace(".startup-del", "", name);
 
-	int rc=system((helper_name + " " + convert(BackupServer::getSnapshotMethod(image)) + " remove \""+clientname+"\" \""+name+"\"").c_str());
+	std::string ret;
+	int rc=os_popen(helper_name, ret, false, convert(BackupServer::getSnapshotMethod(image)).c_str(), "remove", clientname.c_str(), name.c_str());
 	return rc==0;
 #endif
 }
@@ -93,7 +94,8 @@ bool SnapshotHelper::isSubvolume(bool image, std::string clientname, std::string
 #ifdef _WIN32
 	return isSubvolumeWindows(clientname, name);
 #else
-	int rc=system((helper_name + " "+convert(BackupServer::getSnapshotMethod(image))+" issubvolume \""+(clientname)+"\" \""+(name)+"\"").c_str());
+	std::string ret;
+	int rc=os_popen(helper_name, ret, false, convert(BackupServer::getSnapshotMethod(image)).c_str(), "issubvolume", clientname.c_str(), name.c_str());
 	return rc==0;
 #endif
 }
@@ -108,7 +110,8 @@ bool SnapshotHelper::makeReadonly(bool image, std::string clientname, std::strin
 #ifdef _WIN32
 	return true;
 #else
-	int rc = system((helper_name + " " + convert(BackupServer::getSnapshotMethod(image)) + " makereadonly \"" + clientname + "\" \"" + name + "\"").c_str());
+	std::string ret;
+	int rc = os_popen(helper_name, ret, false, convert(BackupServer::getSnapshotMethod(image)).c_str(), "makereadonly", clientname.c_str(), name.c_str());
 	return rc == 0;
 #endif
 }
@@ -116,8 +119,7 @@ bool SnapshotHelper::makeReadonly(bool image, std::string clientname, std::strin
 std::string SnapshotHelper::getMountpoint(bool image, std::string clientname, std::string name)
 {
 	std::string ret;
-	int rc = os_popen(helper_name + " " + convert(BackupServer::getSnapshotMethod(image)) + " mountpoint \"" + clientname + "\" \"" + name + "\"",
-		ret);
+	int rc = os_popen(helper_name, ret, false, convert(BackupServer::getSnapshotMethod(image)).c_str(), "mountpoint", clientname.c_str(), name.c_str());
 
 	if (rc != 0)
 	{

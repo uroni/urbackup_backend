@@ -169,7 +169,7 @@ void BackupServer::operator()(void)
 			}
 
 			std::string res;
-			os_popen((mount_helper + " test 2>&1").c_str(), res);
+			os_popen(mount_helper, res, true, "test");
 			Server->Log("Image mounting disabled: " + trim(res), LL_INFO);
 #endif
 		}

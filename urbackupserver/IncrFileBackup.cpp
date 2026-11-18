@@ -1851,8 +1851,13 @@ bool IncrFileBackup::doFileBackup()
 		ServerLogger::Log(logid, PrettyPrintBytes(linked_bytes) + " of files were already present on the server and did not need to be transferred", LL_INFO);
 	}
 
-	if (!ClientMain::run_script("urbackup" + os_file_sep() + "post_incr_filebackup",
-		"\"" + backuppath + "\" " + ((c_has_error || r_offline || disk_error) ? "0" : "1") + " " + convert(group), logid))
+	std::vector<std::string> args;
+	args.push_back(backuppath);
+	args.push_back((c_has_error || r_offline || disk_error) ? "0" : "1");
+	args.push_back(convert(group));
+
+	if (!ClientMain::run_script(Server->getServerWorkingDir() + os_file_sep() + "urbackup" + os_file_sep() + "post_incr_filebackup",
+		args, logid))
 	{
 		c_has_error = true;
 	}

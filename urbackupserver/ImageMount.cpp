@@ -10,6 +10,7 @@
 #include "server_cleanup.h"
 #include <memory>
 #include <assert.h>
+#include <vector>
 #ifdef _WIN32
 #include <Windows.h>
 #include <Subauth.h>
@@ -237,20 +238,32 @@ namespace
 			mount_helper = "urbackup_mount_helper";
 		}
 
-		std::string cmd = mount_helper + " " + action + " \"" + clientname.value 
-			+ "\" \"" + foldername + "\" \"" + imagename + "\"";
+		std::vector<std::string> args;
+
+		args.push_back(mount_helper);
+		args.push_back(action);
+		args.push_back(clientname.value);
+		args.push_back(foldername);
+		args.push_back(imagename);
 
 		if (partnum >= 0)
 		{
-			cmd += " " + convert(partnum);
+			args.push_back(convert(partnum));
 		}
 
 		if (partition.offset >= 0)
 		{
-			cmd += " " + convert(partition.offset) + " " + convert(partition.length);
+			args.push_back(convert(partition.offset));
+			args.push_back(convert(partition.length));
 		}
-		cmd += " 2>&1";
-		int rc = os_popen(cmd.c_str(), errmsg);
+
+		std::vector<const char*> cargs;
+		for (size_t i = 0; i < args.size(); i++)
+		{
+			cargs.push_back(args[i].c_str());
+		}
+
+		int rc = os_popen(mount_helper, errmsg, true, cargs);
 		if (rc != 0)
 		{
 			Server->Log("Image mounting failed: "+errmsg, LL_ERROR);

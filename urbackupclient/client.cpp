@@ -7998,30 +7998,14 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 
 	VSSLog("Zeroing file hash data of volume " + volume + "...", LL_DEBUG);
 
-#ifndef _WIN32
-#define _popen popen
-#define _pclose pclose
-#endif
-#ifdef __ANDROID__
-	POFILE* pin = NULL;
-#endif
-	FILE* in = NULL;
+	POFILE* pin = os_popen("era_dump", false, "--logical", cbt_file.c_str());
 
-	std::string cmd = "era_dump --logical \"" + cbt_file + "\"";
-#ifdef __ANDROID__
-	pin = and_popen(cmd.c_str(), "r");
-	if (pin != NULL) in = pin->fp;
-#else
-	in = _popen(cmd.c_str(), "re");
-	if(in==NULL)
-		in = _popen(cmd.c_str(), "r");
-#endif
-
-	if (in == NULL)
+	if (pin == NULL)
 	{
 		VSSLog("Error running command \"era_dump --logical "+cbt_file+"\"", LL_WARNING);
 		return false;
 	}
+	FILE* in = pin->fp;
 
 	char buf[4096];
 	size_t read;
@@ -8248,12 +8232,7 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 	while (read == sizeof(buf));
 
 
-	int rc;
-#ifdef __ANDROID__
-	rc = and_pclose(pin);
-#else
-	rc = _pclose(in);
-#endif
+	int rc = os_pclose(pin);
 	if (rc != 0)
 	{
 		VSSLog("Error running command \"era_dump --logical " + cbt_file + "\" rc " + convert(rc), LL_WARNING);
@@ -8261,7 +8240,7 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 	}
 		
 	std::string era_err;
-	if (os_popen("dmsetup message \"" + dev_file + "\" 0 drop_metadata_snap 2>&1", era_err) != 0)
+	if (os_popen("dmsetup", era_err, true, "message", dev_file.c_str(), "0", "drop_metadata_snap") != 0)
 	{
 		VSSLog("Error dropping dm-era metadata snapshot of volume \""+ dev_file +"\": "+trim(era_err), LL_WARNING);
 		return false;

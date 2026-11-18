@@ -5,22 +5,6 @@
 #include "../urbackupcommon/os_functions.h"
 #include "../stringtools.h"
 
-#ifndef _WIN32
-#define _popen popen
-#define _pclose pclose
-#endif
-
-#if defined(__ANDROID__)
-#include <unistd.h>
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <sys/un.h>
-#include <fcntl.h>
-#include <errno.h>
-#define fsblkcnt64_t fsblkcnt_t
-#include "../urbackupcommon/android_popen.h"
-#endif
-
 Partclone::Partclone(const std::string& pDev, IFSImageFactory::EReadaheadMode read_ahead, bool background_priority, IFsNextBlockCallback* next_block_callback)
 	: Filesystem(pDev, read_ahead, next_block_callback), bitmap(NULL)
 {
@@ -110,31 +94,16 @@ namespace
 
 	class AutoClose
 	{
-		FILE* in;
+		POFILE* in;
 	public:
-		AutoClose(FILE* in)
+		AutoClose(POFILE* in)
 			: in(in)
 		{}
 
 		~AutoClose() {
-			_pclose(in);
+			os_pclose(in);
 		}
 	};
-
-#ifdef __ANDROID__
-	class AutoCloseAnd
-	{
-		POFILE* in;
-	public:
-		AutoCloseAnd(POFILE* in)
-			: in(in)
-		{}
-
-		~AutoCloseAnd() {
-			and_pclose(in);
-		}
-	};
-#endif
 }
 
 void Partclone::init()
@@ -142,9 +111,8 @@ void Partclone::init()
 	if (has_error)
 		return;
 
-	std::string cmd = "blkid -o export \""+dev->getFilename()+"\"";
 	std::string blkid_out;
-	if(os_popen(cmd, blkid_out)!=0)
+	if(os_popen("blkid", blkid_out, false, "-o", "export", dev->getFilename().c_str())!=0)
 	{
 		has_error = true;
 		return;
@@ -162,33 +130,16 @@ void Partclone::init()
 		return;
 	}
 
-	cmd = "partclone."+fstype+" -o - -c -s \"" + dev->getFilename() + "\"";
-	FILE* in = NULL;
-#ifdef __ANDROID__
 	POFILE* pin = NULL;
-#endif
 
-#ifdef __ANDROID__
-	pin = and_popen(cmd.c_str(), "r");
-	if (pin != NULL) in = pin->fp;
-#elif __linux__
-	in = _popen(cmd.c_str(), "re");
-	if (!in) in = _popen(cmd.c_str(), "r");
-#else
-	in = _popen(cmd.c_str(), "r");
-#endif
-
-	if (in == NULL)
+	pin = os_popen("partclone."+fstype, false, "-o", "-", "-c", "-s", dev->getFilename().c_str());
+	if (pin == NULL)
 	{
 		has_error = true;
 		return;
 	}
-
-#ifdef __ANDROID__
-	AutoCloseAnd close_in(pin);
-#else
-	AutoClose close_in(in);
-#endif
+	AutoClose close_in(pin);
+	FILE* in = pin->fp;	
 
 	partclone_header header;
 	if (!read_in(in, reinterpret_cast<char*>(&header), sizeof(header)))
