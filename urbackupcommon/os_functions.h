@@ -144,6 +144,22 @@ int os_get_file_type(const std::string &path);
 
 int os_popen(const std::string& cmd, std::string& ret);
 
+int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stderr, ...);
+
+int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stderr, const std::vector<const char*>& args);
+
+struct POFILE
+{
+	FILE* fp;
+	pid_t pid;
+};
+
+POFILE* os_popen(const std::string& exec_path, const bool ret_stderr, ...);
+
+POFILE* os_popen(const std::string& exec_path, const bool ret_stderr, const std::vector<const char*>& args);
+
+int os_pclose(POFILE* f);
+
 int64 os_last_error(std::string& message);
 
 std::string os_format_errcode(int64 errcode);

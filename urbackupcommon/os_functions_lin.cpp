@@ -23,6 +23,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/wait.h>
 #include <utime.h>
 #include <dirent.h>
 #include <stdlib.h>
@@ -43,6 +44,7 @@
 #include <time.h>
 #include <sys/time.h>
 #include <limits.h>
+#include <stdarg.h>
 #include "../config.h"
 #ifdef __linux__
 #include <sys/resource.h>
@@ -70,6 +72,30 @@
 #include "android_popen.h"
 #endif
 
+#if defined(O_CLOEXEC) && !defined(__APPLE__) && !defined(__FreeBSD__)
+#define clopipe(x) pipe2(x, O_CLOEXEC)
+#define clodup(oldfd, newfd) dup3(oldfd, newfd, O_CLOEXEC)
+#else
+int clopipe(int* x)
+{
+        int rc = pipe(x);
+        if(rc!=0) return rc;
+        fcntl(x[0], F_SETFD, FD_CLOEXEC);
+        fcntl(x[1], F_SETFD, FD_CLOEXEC);
+        return rc;
+}
+int clodup(int oldfd, int newfd)
+{
+	int rc = dup2(oldfd, newfd);
+	if(rc==-1) return rc;
+	fcntl(newfd, F_SETFD, FD_CLOEXEC);
+	return rc;
+}
+#endif
+
+#if defined(HAVE_SPAWN_H)
+#include <spawn.h>
+#endif
 
 void getMousePos(int &x, int &y)
 {
@@ -1229,6 +1255,237 @@ int os_popen(const std::string& cmd, std::string& ret)
 #else
     return _pclose(in);
 #endif
+}
+
+std::string find_executable(const std::string& name)
+{
+	if(os_path_absolute(name))
+		return name;
+
+	std::vector<std::string> toks;
+	const char* path_env = getenv("PATH");
+	if(path_env!=NULL)
+	{
+		Tokenize(path_env, toks, ":");
+	}
+	else
+	{
+		toks.push_back("/usr/bin");
+		toks.push_back("/bin");
+	}	
+
+	for(size_t i=0;i<toks.size();++i)
+	{
+		std::string full_path = toks[i] + os_file_sep() + name;
+		if(FileExists(full_path))
+			return full_path;
+	}
+
+	return name;
+}
+
+#if !defined(HAVE_SPAWN_H)
+int os_popen_int(const std::string& exec_path, std::string& ret, const std::vector<const char*>& args, int pipefd[2], const bool ret_stderr,  pid_t& child_pid)
+{
+	child_pid = vfork();
+	
+	if(child_pid==0)
+	{
+		environ = new char*[1];
+		*environ=NULL;
+		
+		close(pipefd[0]);
+		
+		if(dup2(pipefd[1], STDOUT_FILENO)==-1)
+		{
+			close(pipefd[1]);
+			return -1;
+		}
+		if(ret_stderr)
+		{
+			if(dup2(pipefd[1], STDERR_FILENO)==-1)
+			{
+				close(pipefd[1]);
+				return -1;
+			}
+		}
+		
+		close(pipefd[1]);
+		
+		int rc = execvp(exec_path.c_str(), const_cast<char**>(args.data()));
+		_exit(rc);
+	}
+	else
+	{
+		close(pipefd[1]);
+		
+		return 0;
+	}
+}
+#else // HAVE_SPAWN_H
+int os_popen_int(const std::string& exec_path, const std::vector<const char*>& args, int pipefd[2], const bool ret_stderr, pid_t& child_pid)
+{
+	posix_spawn_file_actions_t fa;
+	if(posix_spawn_file_actions_init(&fa)!=0)
+	{
+		close(pipefd[1]);
+		return -1;
+	}
+	
+	if(posix_spawn_file_actions_adddup2(&fa, pipefd[1], STDOUT_FILENO)!=0)
+	{
+		posix_spawn_file_actions_destroy(&fa);
+		close(pipefd[1]);
+		return -1;
+	}
+	if(ret_stderr)
+	{
+		if(posix_spawn_file_actions_adddup2(&fa, pipefd[1], STDERR_FILENO)!=0)
+		{
+			posix_spawn_file_actions_destroy(&fa);
+			close(pipefd[1]);
+			return -1;
+		}
+	}
+
+	const char* envp[] = {NULL};
+	if(posix_spawn(&child_pid, exec_path.c_str(), &fa, NULL, const_cast<char**>(args.data()), const_cast<char**>(envp))!=0)
+	{
+		posix_spawn_file_actions_destroy(&fa);
+		close(pipefd[1]);
+		return -1;
+	}
+
+	posix_spawn_file_actions_destroy(&fa);
+	close(pipefd[1]);
+
+	return 0;
+}
+#endif // !defined(HAVE_SPAWN_H)
+
+int os_open_read(const pid_t child_pid, int pipefd[2], std::string& ret)
+{
+	char buf[512];
+	int r;
+	while( (r=read(pipefd[0], buf, 512))>0)
+	{
+		ret.insert(ret.end(), buf, buf+r);
+	}
+	
+	close(pipefd[0]);
+
+	int status;
+	pid_t rc = TEMP_FAILURE_RETRY(waitpid(child_pid, &status, 0));
+	if(rc==-1)
+		return -1;
+	if(WIFEXITED(status))
+		return WEXITSTATUS(status);
+	else
+		return -1;
+}
+
+int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stderr, ...)
+{
+	va_list vl;
+	va_start(vl, ret_stderr);
+	
+	std::vector<const char*> args;
+	args.push_back(const_cast<char*>(exec_path.c_str()));
+	
+	while(true)
+	{
+		const char* p = va_arg(vl, const char*);
+		if(p==NULL) break;
+		args.push_back(const_cast<char*>(p));
+	}
+	va_end(vl);
+	
+	args.push_back(NULL);
+	
+	return os_popen(exec_path, ret, ret_stderr, args);
+}
+
+int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stderr, const std::vector<const char*>& args)
+{
+	int pipefd[2];
+	if (clopipe(pipefd) == -1)
+	{
+		return -1;
+	}
+
+	pid_t child_pid;
+	int porc = os_popen_int(find_executable(exec_path), args, pipefd, ret_stderr, child_pid);
+	if(porc!=0)
+		return porc;
+
+	return os_open_read(child_pid, pipefd, ret);
+}
+
+POFILE* os_popen(const std::string& exec_path, const bool ret_stderr, ...)
+{
+	va_list vl;
+	va_start(vl, ret_stderr);
+	
+	std::vector<const char*> args;
+	args.push_back(const_cast<char*>(exec_path.c_str()));
+	
+	while(true)
+	{
+		const char* p = va_arg(vl, const char*);
+		if(p==NULL) break;
+		args.push_back(const_cast<char*>(p));
+	}
+	va_end(vl);
+	
+	args.push_back(NULL);
+	
+	return os_popen(exec_path, ret_stderr, args);
+}
+
+POFILE* os_popen(const std::string& exec_path, const bool ret_stderr, const std::vector<const char*>& args)
+{
+	int pipefd[2];
+	if (clopipe(pipefd) == -1)
+	{
+		return NULL;
+	}
+
+	pid_t child_pid;
+	int porc = os_popen_int(find_executable(exec_path), args, pipefd, ret_stderr, child_pid);
+	if(porc!=0)
+	{
+		close(pipefd[0]);
+		return NULL;
+	}
+
+	POFILE* pf = new POFILE;
+	pf->fp = fdopen(pipefd[0], "r");
+	if(pf->fp==NULL)
+	{
+		delete pf;
+		std::string ret;
+		os_open_read(child_pid, pipefd, ret);
+		return NULL;
+	}
+	pf->pid = child_pid;
+	return pf;
+}
+
+int os_pclose(POFILE* f)
+{
+	if(f==NULL)
+		return -1;
+	int fd = fileno(f->fp);
+	fclose(f->fp);
+	int status;
+	pid_t w = TEMP_FAILURE_RETRY(waitpid(f->pid, &status, 0));
+	delete f;
+	if(w==-1)
+		return -1;
+	if(WIFEXITED(status))
+		return WEXITSTATUS(status);
+	else
+		return -1;
 }
 
 std::string os_last_error_str()
