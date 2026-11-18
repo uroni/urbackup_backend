@@ -29,6 +29,7 @@
 #include <io.h>
 #include <fcntl.h>
 #include <sys\stat.h>
+#include <stdarg.h>
 #include <time.h>
 #include <assert.h>
 #include <ws2tcpip.h>
@@ -150,6 +151,18 @@ std::wstring os_file_prefix(std::wstring path)
 	}
 	else
 		return L"\\\\?\\"+path;
+}
+
+/**
+* Inverse of os_file_prefix(): \\?\C:\x -> C:\x, \\?\UNC\server\x -> \\server\x
+*/
+static std::wstring os_file_prefix_remove(const std::wstring& path)
+{
+	if (path.compare(0, 8, L"\\\\?\\UNC\\") == 0)
+		return L"\\" + path.substr(7);
+	if (path.compare(0, 4, L"\\\\?\\") == 0)
+		return path.substr(4);
+	return path;
 }
 
 bool is_volume(std::string target)
@@ -1773,6 +1786,569 @@ int os_popen(const std::string& cmd, std::string& ret)
 	while(read==sizeof(buf));
 
 	return _pclose(in);
+}
+
+
+namespace
+{
+	bool popen_has_extension(const std::string& path)
+	{
+		size_t sep = path.find_last_of("\\/:");
+		size_t dot = path.find_last_of('.');
+		return dot != std::string::npos
+			&& (sep == std::string::npos || dot > sep);
+	}
+
+	bool popen_is_batch_file(const std::wstring& wpath)
+	{
+		std::string path = ConvertFromWchar(wpath);
+		if (!popen_has_extension(path))
+			return false;
+
+		std::string ext = strlower(findextension(path));
+		return ext == "bat" || ext == "cmd";
+	}
+
+	/* Environment variable as UTF-8 (getenv() uses the ANSI code page) */
+	std::string popen_getenv(const wchar_t* name)
+	{
+		DWORD size = GetEnvironmentVariableW(name, NULL, 0);
+		if (size == 0)
+			return std::string();
+
+		std::wstring ret;
+		ret.resize(size);
+		DWORD r = GetEnvironmentVariableW(name, &ret[0], size);
+		if (r == 0 || r >= size)
+			return std::string();
+		ret.resize(r);
+		return ConvertFromWchar(ret);
+	}
+
+	bool popen_try_extensions(const std::string& path, const std::vector<std::string>& exts, std::string& found)
+	{
+		if (popen_has_extension(path)
+			&& (os_get_file_type(path) & EFileType_File) != 0)
+		{
+			found = path;
+			return true;
+		}
+
+		for (size_t i = 0; i < exts.size(); ++i)
+		{
+			std::string cand = path + exts[i];
+			if ((os_get_file_type(cand) & EFileType_File) != 0)
+			{
+				found = cand;
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	* Resolves the executable like the shell would (PATH and PATHEXT),
+	* but without searching the current working directory.
+	*/
+	std::string popen_find_executable(const std::string& name)
+	{
+		std::string pathext = popen_getenv(L"PATHEXT");
+		if (pathext.empty())
+			pathext = ".COM;.EXE;.BAT;.CMD";
+		std::vector<std::string> exts;
+		Tokenize(pathext, exts, ";");
+
+		std::string found;
+		if (name.find_first_of("\\/:") != std::string::npos)
+		{
+			if (popen_try_extensions(name, exts, found))
+				return found;
+			return name;
+		}
+
+		std::vector<std::string> dirs;
+		Tokenize(popen_getenv(L"PATH"), dirs, ";");
+		for (size_t i = 0; i < dirs.size(); ++i)
+		{
+			std::string dir = dirs[i];
+			if (dir.size() > 1 && dir[0] == '"' && dir[dir.size() - 1] == '"')
+				dir = dir.substr(1, dir.size() - 2);
+			if (dir.empty())
+				continue;
+			if (dir[dir.size() - 1] != '\\' && dir[dir.size() - 1] != '/')
+				dir += '\\';
+
+			if (popen_try_extensions(dir + name, exts, found))
+				return found;
+		}
+
+		// Not found. Do not fall back to the current directory.
+		return std::string();
+	}
+
+	/**
+	* Quote an argument such that CommandLineToArgvW/the MSVC CRT
+	* parse it back to the original string
+	*/
+	void popen_append_arg(std::wstring& cmd, const std::wstring& arg)
+	{
+		if (!arg.empty()
+			&& arg.find_first_of(L" \t\n\v\"") == std::wstring::npos)
+		{
+			cmd += arg;
+			return;
+		}
+
+		cmd += L'"';
+		for (size_t i = 0;; ++i)
+		{
+			size_t backslashes = 0;
+			while (i < arg.size() && arg[i] == L'\\')
+			{
+				++i;
+				++backslashes;
+			}
+
+			if (i == arg.size())
+			{
+				cmd.append(backslashes * 2, L'\\');
+				break;
+			}
+			else if (arg[i] == L'"')
+			{
+				cmd.append(backslashes * 2 + 1, L'\\');
+				cmd += L'"';
+			}
+			else
+			{
+				cmd.append(backslashes, L'\\');
+				cmd += arg[i];
+			}
+		}
+		cmd += L'"';
+	}
+
+	/**
+	* Quote an argument for a batch file run via cmd.exe /c.
+	* Prevents command injection via cmd.exe:
+	* - Quote all arguments containing anything except a few known safe
+	*   ASCII characters. This includes non-ASCII characters, as cmd.exe
+	*   e.g. treats U+00A0 as argument separator.
+	* - Quote arguments with trailing backslash, so batch files passing
+	*   "%~1" to programs work (the backslashes are doubled)
+	* - Escape '"' as '""' (cmd.exe toggles quoting on each '"')
+	* - Replace '%' by '%%cd:~,%' (expands to '%' with extensions enabled,
+	*   prevents environment variable expansion)
+	* - Reject line breaks (would terminate the command)
+	*/
+	bool popen_append_bat_arg(std::wstring& cmd, const std::wstring& arg)
+	{
+		if (arg.find_first_of(L"\r\n") != std::wstring::npos)
+		{
+			return false;
+		}
+
+		bool quote = arg.empty()
+			|| arg[arg.size() - 1] == L'\\';
+
+		for (size_t i = 0; i < arg.size() && !quote; ++i)
+		{
+			wchar_t ch = arg[i];
+			bool safe = (ch >= L'a' && ch <= L'z')
+				|| (ch >= L'A' && ch <= L'Z')
+				|| (ch >= L'0' && ch <= L'9')
+				|| wcschr(L"#$*+-./:?@\\_", ch) != NULL;
+			if (!safe)
+				quote = true;
+		}
+
+		if (quote)
+			cmd += L'"';
+
+		size_t backslashes = 0;
+		for (size_t i = 0; i < arg.size(); ++i)
+		{
+			wchar_t ch = arg[i];
+			if (ch == L'\\')
+			{
+				++backslashes;
+			}
+			else
+			{
+				if (ch == L'"')
+				{
+					cmd.append(backslashes, L'\\');
+				}
+				backslashes = 0;
+			}
+
+			if (ch == L'%')
+			{
+				cmd += L"%%cd:~,";
+			}
+			else if (ch == L'"')
+			{
+				cmd += L'"';
+			}
+
+			cmd += ch;
+		}
+
+		if (quote)
+		{
+			cmd.append(backslashes, L'\\');
+			cmd += L'"';
+		}
+
+		return true;
+	}
+
+	bool popen_is_verbatim_path(const std::wstring& path)
+	{
+		return path.compare(0, 4, L"\\\\?\\") == 0;
+	}
+
+	bool popen_full_path(const std::wstring& path, std::wstring& full_path)
+	{
+		DWORD size = GetFullPathNameW(path.c_str(), 0, NULL, NULL);
+		if (size == 0)
+			return false;
+
+		full_path.resize(size);
+		DWORD r = GetFullPathNameW(path.c_str(), size, &full_path[0], NULL);
+		if (r == 0 || r >= size)
+			return false;
+
+		full_path.resize(r);
+		return true;
+	}
+
+	/**
+	* cmd.exe does not support \\?\ paths. Convert to a normal path
+	* if this does not change which file is referenced.
+	*/
+	bool popen_to_user_path(const std::wstring& path, std::wstring& user_path)
+	{
+		if (!popen_is_verbatim_path(path))
+		{
+			user_path = path;
+			return true;
+		}
+
+		std::wstring stripped = os_file_prefix_remove(path);
+
+		std::wstring full;
+		if (!popen_full_path(stripped, full)
+			|| full != stripped)
+		{
+			return false;
+		}
+
+		user_path = stripped;
+		return true;
+	}
+
+	// Maximum command line length of cmd.exe
+	const size_t popen_cmd_max_cmdline = 8191;
+
+	bool popen_build_cmdline(const std::string& exec_path, const std::vector<const char*>& args,
+		std::wstring& appname, std::wstring& cmdline)
+	{
+		std::wstring wexec_path = ConvertToWchar(popen_find_executable(exec_path));
+
+		if (wexec_path.empty())
+		{
+			SetLastError(ERROR_FILE_NOT_FOUND);
+			return false;
+		}
+
+		if (wexec_path.find(L'"') != std::wstring::npos)
+		{
+			SetLastError(ERROR_BAD_PATHNAME);
+			return false;
+		}
+
+		// CreateProcess normalizes the path (e.g. strips trailing dots and spaces)
+		// and then decides if it is a batch file. So check
+		// and use the normalized path.
+		if (!popen_is_verbatim_path(wexec_path))
+		{
+			std::wstring full;
+			if (!popen_full_path(wexec_path, full))
+			{
+				SetLastError(ERROR_BAD_PATHNAME);
+				return false;
+			}
+			wexec_path = full;
+		}
+
+		if (popen_is_batch_file(wexec_path))
+		{
+			std::wstring script;
+			if (!popen_to_user_path(wexec_path, script)
+				|| script.empty()
+				|| script[script.size() - 1] == L'\\')
+			{
+				SetLastError(ERROR_BAD_PATHNAME);
+				return false;
+			}
+
+			wchar_t sysdir[MAX_PATH];
+			UINT sysdir_len = GetSystemDirectoryW(sysdir, MAX_PATH);
+			if (sysdir_len == 0 || sysdir_len >= MAX_PATH)
+			{
+				return false;
+			}
+
+			appname = std::wstring(sysdir, sysdir_len) + L"\\cmd.exe";
+
+			// /e:ON needed for '%' escaping, /v:OFF prevents '!' expansion,
+			// /d no AutoRun, /s strips the outermost quotes
+			cmdline = L"cmd.exe /e:ON /v:OFF /d /s /c \"\"";
+			for (size_t i = 0; i < script.size(); ++i)
+			{
+				// Prevent environment variable expansion in the path
+				if (script[i] == L'%')
+					cmdline += L"%%cd:~,";
+				cmdline += script[i];
+			}
+			cmdline += L"\"";
+
+			for (size_t i = 0; i < args.size(); ++i)
+			{
+				cmdline += L' ';
+				if (!popen_append_bat_arg(cmdline, ConvertToWchar(args[i])))
+				{
+					SetLastError(ERROR_BAD_ARGUMENTS);
+					return false;
+				}
+			}
+
+			cmdline += L'"';
+
+			// cmd.exe would fail with "The input line is too long"
+			if (cmdline.size() > popen_cmd_max_cmdline)
+			{
+				SetLastError(ERROR_FILENAME_EXCED_RANGE);
+				return false;
+			}
+		}
+		else
+		{
+			appname = wexec_path;
+			// argv[0] is parsed without backslash escaping
+			cmdline = L"\"" + wexec_path + L"\"";
+
+			for (size_t i = 0; i < args.size(); ++i)
+			{
+				cmdline += L' ';
+				popen_append_arg(cmdline, ConvertToWchar(args[i]));
+			}
+		}
+
+		return true;
+	}
+
+	bool os_popen_int(const std::string& exec_path, const std::vector<const char*>& args, const bool ret_stderr,
+		HANDLE& process, HANDLE& read_pipe)
+	{
+		std::wstring appname;
+		std::wstring cmdline;
+		if (!popen_build_cmdline(exec_path, args, appname, cmdline))
+		{
+			return false;
+		}
+
+		SECURITY_ATTRIBUTES sa = {};
+		sa.nLength = sizeof(sa);
+		sa.bInheritHandle = TRUE;
+
+		HANDLE pipe_read;
+		HANDLE pipe_write;
+		if (!CreatePipe(&pipe_read, &pipe_write, &sa, 0))
+		{
+			return false;
+		}
+
+		if (!SetHandleInformation(pipe_read, HANDLE_FLAG_INHERIT, 0))
+		{
+			CloseHandle(pipe_read);
+			CloseHandle(pipe_write);
+			return false;
+		}
+
+		HANDLE nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+			&sa, OPEN_EXISTING, 0, NULL);
+		if (nul == INVALID_HANDLE_VALUE)
+		{
+			CloseHandle(pipe_read);
+			CloseHandle(pipe_write);
+			return false;
+		}
+
+		// Only let the child inherit its std handles, otherwise
+		// concurrently started processes might hold on to our pipe
+		HANDLE inherit_handles[2] = { pipe_write, nul };
+
+		SIZE_T attr_size = 0;
+		InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
+		std::vector<char> attr_buf(attr_size);
+		LPPROC_THREAD_ATTRIBUTE_LIST attr_list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());
+
+		bool ok = attr_size > 0
+			&& InitializeProcThreadAttributeList(attr_list, 1, 0, &attr_size);
+
+		if (ok
+			&& !UpdateProcThreadAttribute(attr_list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+				inherit_handles, sizeof(inherit_handles), NULL, NULL))
+		{
+			DeleteProcThreadAttributeList(attr_list);
+			ok = false;
+		}
+
+		PROCESS_INFORMATION pi = {};
+
+		if (ok)
+		{
+			STARTUPINFOEXW si = {};
+			si.StartupInfo.cb = sizeof(si);
+			si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+			si.StartupInfo.hStdInput = nul;
+			si.StartupInfo.hStdOutput = pipe_write;
+			si.StartupInfo.hStdError = ret_stderr ? pipe_write : nul;
+			si.lpAttributeList = attr_list;
+
+			ok = CreateProcessW(appname.c_str(), &cmdline[0], NULL, NULL, TRUE,
+				CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, NULL, NULL,
+				&si.StartupInfo, &pi) == TRUE;
+
+			DeleteProcThreadAttributeList(attr_list);
+		}
+
+		DWORD last_err = GetLastError();
+
+		CloseHandle(pipe_write);
+		CloseHandle(nul);
+
+		if (!ok)
+		{
+			CloseHandle(pipe_read);
+			SetLastError(last_err);
+			return false;
+		}
+
+		CloseHandle(pi.hThread);
+
+		process = pi.hProcess;
+		read_pipe = pipe_read;
+		return true;
+	}
+
+	int popen_wait_process(HANDLE process)
+	{
+		int rc = -1;
+		DWORD exit_code;
+		if (WaitForSingleObject(process, INFINITE) == WAIT_OBJECT_0
+			&& GetExitCodeProcess(process, &exit_code))
+		{
+			rc = static_cast<int>(exit_code);
+		}
+		CloseHandle(process);
+		return rc;
+	}
+
+	std::vector<const char*> popen_va_args(va_list vl)
+	{
+		std::vector<const char*> args;
+		while (true)
+		{
+			const char* p = va_arg(vl, const char*);
+			if (p == NULL) break;
+			args.push_back(p);
+		}
+		return args;
+	}
+}
+
+int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stderr, ...)
+{
+	va_list vl;
+	va_start(vl, ret_stderr);
+	std::vector<const char*> args = popen_va_args(vl);
+	va_end(vl);
+
+	return os_popen(exec_path, ret, ret_stderr, args);
+}
+
+int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stderr, const std::vector<const char*>& args)
+{
+	POFILE* pf = os_popen(exec_path, ret_stderr, args);
+	if (pf == NULL)
+	{
+		return -1;
+	}
+
+	char buf[4096];
+	size_t read;
+	while ((read = fread(buf, 1, sizeof(buf), pf->fp)) > 0)
+	{
+		ret.append(buf, buf + read);
+	}
+
+	return os_pclose(pf);
+}
+
+POFILE* os_popen(const std::string& exec_path, const bool ret_stderr, ...)
+{
+	va_list vl;
+	va_start(vl, ret_stderr);
+	std::vector<const char*> args = popen_va_args(vl);
+	va_end(vl);
+
+	return os_popen(exec_path, ret_stderr, args);
+}
+
+POFILE* os_popen(const std::string& exec_path, const bool ret_stderr, const std::vector<const char*>& args)
+{
+	HANDLE process;
+	HANDLE read_pipe;
+	if (!os_popen_int(exec_path, args, ret_stderr, process, read_pipe))
+	{
+		return NULL;
+	}
+
+	int fd = _open_osfhandle(reinterpret_cast<intptr_t>(read_pipe), _O_RDONLY | _O_BINARY);
+	if (fd == -1)
+	{
+		CloseHandle(read_pipe);
+		popen_wait_process(process);
+		return NULL;
+	}
+
+	FILE* fp = _fdopen(fd, "rb");
+	if (fp == NULL)
+	{
+		_close(fd);
+		popen_wait_process(process);
+		return NULL;
+	}
+
+	POFILE* pf = new POFILE;
+	pf->fp = fp;
+	pf->process = process;
+	return pf;
+}
+
+int os_pclose(POFILE* f)
+{
+	if (f == NULL)
+		return -1;
+
+	fclose(f->fp);
+	int rc = popen_wait_process(static_cast<HANDLE>(f->process));
+	delete f;
+	return rc;
 }
 
 int64 os_last_error(std::string& message)

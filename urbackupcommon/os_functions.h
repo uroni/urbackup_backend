@@ -3,6 +3,10 @@
 
 #include <vector>
 #include <string>
+#include <stdio.h>
+#ifndef _WIN32
+#include <sys/types.h>
+#endif
 
 #include "../Interface/Types.h"
 
@@ -157,7 +161,11 @@ int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stde
 struct POFILE
 {
 	FILE* fp;
+#ifdef _WIN32
+	void* process;
+#else
 	pid_t pid;
+#endif
 };
 
 POFILE* os_popen(const std::string& exec_path, const bool ret_stderr, ...) OS_POPEN_SENTINEL;
