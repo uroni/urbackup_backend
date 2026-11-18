@@ -7998,7 +7998,7 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 
 	VSSLog("Zeroing file hash data of volume " + volume + "...", LL_DEBUG);
 
-	POFILE* pin = os_popen("era_dump", false, "--logical", cbt_file.c_str());
+	POFILE* pin = os_popen("era_dump", false, "--logical", cbt_file.c_str(), (const char*)NULL);
 
 	if (pin == NULL)
 	{
@@ -8240,7 +8240,7 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 	}
 		
 	std::string era_err;
-	if (os_popen("dmsetup", era_err, true, "message", dev_file.c_str(), "0", "drop_metadata_snap") != 0)
+	if (os_popen("dmsetup", era_err, true, "message", dev_file.c_str(), "0", "drop_metadata_snap", (const char*)NULL) != 0)
 	{
 		VSSLog("Error dropping dm-era metadata snapshot of volume \""+ dev_file +"\": "+trim(era_err), LL_WARNING);
 		return false;

@@ -35,7 +35,7 @@
 #if defined(O_CLOEXEC) && !defined(__APPLE__) && !defined(__FreeBSD__)
 #define clopipe(x) pipe2(x, O_CLOEXEC)
 #else
-int clopipe(int* x)
+static int clopipe(int* x)
 {
         int rc = pipe(x);
         if(rc!=0) return rc;

@@ -9,7 +9,7 @@ namespace
 	std::string run_cmd(const std::string& cmd, const std::string& arg)
 	{
 		std::string data;
-		os_popen(cmd, data, false, arg.c_str());
+		os_popen(cmd, data, false, arg.c_str(), (const char*)NULL);
 		return data;
 	}
 

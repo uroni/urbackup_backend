@@ -240,7 +240,6 @@ namespace
 
 		std::vector<std::string> args;
 
-		args.push_back(mount_helper);
 		args.push_back(action);
 		args.push_back(clientname.value);
 		args.push_back(foldername);
