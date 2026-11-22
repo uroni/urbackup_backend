@@ -212,6 +212,11 @@ void read_config_file(std::string fn, std::vector<std::string>& real_args)
 			real_args.push_back("--broadcast_interfaces");
 			real_args.push_back(val);
 		}
+		if(get_setting_value_with_env(settings.get(), "BROADCAST_RESPONSE_SUBNETS", val, true))
+		{
+			real_args.push_back("--broadcast_response_subnets");
+			real_args.push_back(val);
+		}
 
 		if(get_setting_value_with_env(settings.get(), "HTTP_SERVER", val, true))
 		{
@@ -406,6 +411,9 @@ int action_run(std::vector<std::string> args)
 	TCLAP::MultiArg<std::string> broadcast_interface_arg("b", "broadcast-interface",
 		"Network interface from which to send broadcasts", false, "network interface name", cmd);
 
+	TCLAP::MultiArg<std::string> broadcast_response_subnet_arg("", "broadcast-response-subnet",
+		"Only accept client discovery responses from this subnet (e.g. 192.168.0.0/24, fd00::/8, local_ipv4 (interface subnet), local_ipv4/16, local_ipv6/64 or any). Can be specified multiple times. Default: local_ipv4,local_ipv6", false, "subnet", cmd);
+
 	TCLAP::ValueArg<std::string> sqlite_tmpdir_arg("s", "sqlite-tmpdir",
 		"Specifies the directory SQLite uses to store temporary tables",
 		false, "", "path", cmd);
@@ -496,6 +504,23 @@ int action_run(std::vector<std::string> args)
 	{
 		real_args.push_back("--broadcast_interfaces");
 		real_args.push_back(broadcast_interfaces);
+	}
+
+	std::string broadcast_response_subnets;
+	const std::vector<std::string>& brs = broadcast_response_subnet_arg.getValue();
+	for(size_t i=0;i<brs.size();++i)
+	{
+		if(!broadcast_response_subnets.empty())
+		{
+			broadcast_response_subnets+=",";
+		}
+		broadcast_response_subnets+=brs[i];
+	}
+	if(!broadcast_response_subnets.empty()
+		&& std::find(real_args.begin(), real_args.end(), "--broadcast_response_subnets")==real_args.end())
+	{
+		real_args.push_back("--broadcast_response_subnets");
+		real_args.push_back(broadcast_response_subnets);
 	}
 	if(std::find(real_args.begin(), real_args.end(), "--logfile")==real_args.end())
 	{

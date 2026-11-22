@@ -46,6 +46,11 @@ extern "C" {
 }
 #endif
 
+#ifdef _WIN32
+#include <iphlpapi.h>
+#pragma comment(lib, "iphlpapi.lib")
+#endif
+
 namespace
 {
 	const std::string str_tmpdir="C:\\Windows\\Temp";
@@ -100,12 +105,13 @@ FileClient::FileClient(bool enable_find_servers, std::string identity, int proto
 	identity(identity), received_data_bytes(0), queue_callback(NULL), dl_off(0),
 	last_transferred_bytes(0), last_progress_log(0), progress_log_callback(NULL), needs_flush(false),
 	real_transferred_bytes(0), is_downloading(false), sparse_extends_f(NULL), sparse_bytes(0),
-	reconnect_tries(50)
+	reconnect_tries(50), response_subnet_filter_any(true)
 {
 	memset(buffer, 0, BUFFERSIZE_UDP);
 
 	if(enable_find_servers)
 	{
+		initResponseSubnetFilter();
 		bindToNewInterfaces();
 	}
 
@@ -113,6 +119,326 @@ FileClient::FileClient(bool enable_find_servers, std::string identity, int proto
 	stack.setAddChecksum(add_request_checksums);
 
 	mutex = Server->createMutex();
+}
+
+namespace
+{
+	const char* default_response_subnets = "local_ipv4,local_ipv6";
+
+	//Used for local_ipv4/local_ipv6 without explicit prefix if the interface's prefix length is unknown
+	const unsigned int fallback_local_prefix_ipv4 = 16;
+	const unsigned int fallback_local_prefix_ipv6 = 64;
+
+	//Returns number of leading one bits. Fails if the mask is non-contiguous
+	bool maskToPrefixLen(const unsigned char* mask, size_t len, unsigned int& prefix_len)
+	{
+		prefix_len = 0;
+		bool seen_zero = false;
+		for (size_t j = 0; j < len * 8; ++j)
+		{
+			bool bit = (mask[j / 8] & (0x80 >> (j % 8))) != 0;
+			if (bit)
+			{
+				if (seen_zero)
+					return false;
+				++prefix_len;
+			}
+			else
+			{
+				seen_zero = true;
+			}
+		}
+		return true;
+	}
+
+	//Prefix length of interface netmask. 0 if unknown/invalid
+	unsigned int netmaskToPrefixLen(const unsigned char* mask, size_t len)
+	{
+		unsigned int prefix_len;
+		if (!maskToPrefixLen(mask, len, prefix_len))
+			return 0;
+		return prefix_len;
+	}
+
+#ifdef _WIN32
+	//On-link prefix length of the interface with local address addr. 0 if unknown
+	unsigned int getOnLinkPrefixLen(const sockaddr* addr)
+	{
+		ULONG size = 16 * 1024;
+		std::vector<char> buf;
+		ULONG rc = ERROR_BUFFER_OVERFLOW;
+		for (int tries = 0; tries < 3 && rc == ERROR_BUFFER_OVERFLOW; ++tries)
+		{
+			buf.resize(size);
+			rc = GetAdaptersAddresses(addr->sa_family,
+				GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+				NULL, reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data()), &size);
+		}
+
+		if (rc != NO_ERROR)
+		{
+			Server->Log("GetAdaptersAddresses failed. rc=" + convert(static_cast<int64>(rc)), LL_WARNING);
+			return 0;
+		}
+
+		for (PIP_ADAPTER_ADDRESSES adapter = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buf.data());
+			adapter != NULL; adapter = adapter->Next)
+		{
+			for (PIP_ADAPTER_UNICAST_ADDRESS ua = adapter->FirstUnicastAddress;
+				ua != NULL; ua = ua->Next)
+			{
+				const sockaddr* uaddr = ua->Address.lpSockaddr;
+				if (uaddr == NULL || uaddr->sa_family != addr->sa_family)
+					continue;
+
+				if (addr->sa_family == AF_INET)
+				{
+					if (memcmp(&reinterpret_cast<const sockaddr_in*>(uaddr)->sin_addr,
+						&reinterpret_cast<const sockaddr_in*>(addr)->sin_addr, sizeof(in_addr)) == 0)
+						return ua->OnLinkPrefixLength;
+				}
+				else if (addr->sa_family == AF_INET6)
+				{
+					if (memcmp(&reinterpret_cast<const sockaddr_in6*>(uaddr)->sin6_addr,
+						&reinterpret_cast<const sockaddr_in6*>(addr)->sin6_addr, sizeof(in6_addr)) == 0)
+						return ua->OnLinkPrefixLength;
+				}
+			}
+		}
+
+		return 0;
+	}
+#endif
+
+	bool parsePrefixLen(const std::string& mask_str, bool is_ipv6, unsigned int& prefix_len)
+	{
+		const unsigned int max_prefix = is_ipv6 ? 128 : 32;
+
+		if (mask_str.empty())
+		{
+			prefix_len = max_prefix;
+			return true;
+		}
+
+		if (!is_ipv6
+			&& mask_str.find('.') != std::string::npos)
+		{
+			//Dotted IPv4 netmask, e.g. 255.255.255.0
+			unsigned char mask[4];
+			if (inet_pton(AF_INET, mask_str.c_str(), mask) != 1)
+				return false;
+
+			return maskToPrefixLen(mask, 4, prefix_len);
+		}
+
+		if (mask_str.size() > 3)
+			return false;
+		for (size_t j = 0; j < mask_str.size(); ++j)
+		{
+			if (!str_isnumber(mask_str[j]))
+				return false;
+		}
+		prefix_len = static_cast<unsigned int>(atoi(mask_str.c_str()));
+		return prefix_len <= max_prefix;
+	}
+
+	bool prefixMatch(const unsigned char* a, size_t a_len, const unsigned char* b, size_t b_len, unsigned int prefix_len)
+	{
+		if (prefix_len > a_len * 8
+			|| prefix_len > b_len * 8)
+			return false;
+
+		size_t full_bytes = prefix_len / 8;
+		if (memcmp(a, b, full_bytes) != 0)
+			return false;
+
+		unsigned int rem_bits = prefix_len % 8;
+		if (rem_bits == 0)
+			return true;
+
+		unsigned char mask = static_cast<unsigned char>(0xFF << (8 - rem_bits));
+		return (a[full_bytes] & mask) == (b[full_bytes] & mask);
+	}
+
+	bool isUnspecifiedAddr(const unsigned char* a, size_t len)
+	{
+		for (size_t i = 0; i < len; ++i)
+		{
+			if (a[i] != 0)
+				return false;
+		}
+		return true;
+	}
+}
+
+bool FileClient::parseResponseSubnetFilter(const std::string& subnets)
+{
+	response_subnet_filter.clear();
+	response_subnet_filter_any = false;
+
+	std::vector<std::string> toks;
+	Tokenize(subnets, toks, ";, ");
+
+	for (size_t i = 0; i < toks.size(); ++i)
+	{
+		std::string tok = trim(toks[i]);
+		if (tok.empty())
+			continue;
+
+		if (strlower(tok) == "any")
+		{
+			response_subnet_filter_any = true;
+			continue;
+		}
+
+		std::string addr_str = tok;
+		std::string mask_str;
+		size_t slash = tok.find('/');
+		if (slash != std::string::npos)
+		{
+			addr_str = tok.substr(0, slash);
+			mask_str = tok.substr(slash + 1);
+			if (mask_str.empty())
+			{
+				Server->Log("Missing prefix length/netmask after '/' in broadcast response subnet filter \"" + tok + "\". Ignoring.", LL_ERROR);
+				continue;
+			}
+		}
+
+		SSubnetFilter filter;
+
+		if (strlower(addr_str) == "local_ipv4")
+		{
+			filter.is_ipv6 = false;
+			filter.local = true;
+		}
+		else if (strlower(addr_str) == "local_ipv6")
+		{
+			filter.is_ipv6 = true;
+			filter.local = true;
+		}
+		else if (inet_pton(AF_INET, addr_str.c_str(), filter.addr) == 1)
+		{
+			filter.is_ipv6 = false;
+		}
+		else if (inet_pton(AF_INET6, addr_str.c_str(), filter.addr) == 1)
+		{
+			filter.is_ipv6 = true;
+		}
+		else
+		{
+			Server->Log("Invalid address \"" + addr_str + "\" in broadcast response subnet filter \"" + tok + "\". Ignoring.", LL_ERROR);
+			continue;
+		}
+
+		if (filter.local && mask_str.empty())
+		{
+			//Use prefix length of the interface the response was received on
+			filter.iface_prefix = true;
+			filter.prefix_len = filter.is_ipv6 ? fallback_local_prefix_ipv6 : fallback_local_prefix_ipv4;
+			Server->Log("Accepting discovery responses from " + addr_str + " (interface subnet)", LL_DEBUG);
+			response_subnet_filter.push_back(filter);
+			continue;
+		}
+
+		if (!parsePrefixLen(mask_str, filter.is_ipv6, filter.prefix_len))
+		{
+			Server->Log("Invalid prefix length/netmask in broadcast response subnet filter \"" + tok + "\". Ignoring.", LL_ERROR);
+			continue;
+		}
+
+		Server->Log("Accepting discovery responses from " + addr_str + "/" + convert(filter.prefix_len), LL_DEBUG);
+		response_subnet_filter.push_back(filter);
+	}
+
+	return response_subnet_filter_any || !response_subnet_filter.empty();
+}
+
+void FileClient::initResponseSubnetFilter()
+{
+	std::string subnets = Server->getServerParameter("broadcast_response_subnets", "");
+	if (trim(subnets).empty())
+	{
+		subnets = default_response_subnets;
+	}
+
+	if (!parseResponseSubnetFilter(subnets))
+	{
+		Server->Log("Broadcast response subnet filter \"" + subnets + "\" contains no valid entries. Using default \"" + std::string(default_response_subnets) + "\".", LL_WARNING);
+		parseResponseSubnetFilter(default_response_subnets);
+	}
+}
+
+bool FileClient::isAllowedResponseSource(const SSocket& sock, const void* addr, const std::vector<SAddrHint>& addr_hints)
+{
+	if (response_subnet_filter_any)
+		return true;
+
+	const unsigned char* a = reinterpret_cast<const unsigned char*>(addr);
+
+	//Always accept responses from explicitly configured client addresses
+	for (size_t i = 0; i < addr_hints.size(); ++i)
+	{
+		if (addr_hints[i].is_ipv6 != sock.is_ipv6)
+			continue;
+
+		if (sock.is_ipv6)
+		{
+			if (memcmp(addr_hints[i].addr_ipv6, a, 16) == 0)
+				return true;
+		}
+		else if (memcmp(&addr_hints[i].addr_ipv4, a, 4) == 0)
+		{
+			return true;
+		}
+	}
+
+	//IPv4-mapped IPv6 address (::ffff:a.b.c.d) is matched against absolute IPv4 filters
+	static const unsigned char v4mapped_prefix[12] = { 0,0,0,0,0,0,0,0,0,0,0xFF,0xFF };
+	const unsigned char* a_v4 = NULL;
+	if (!sock.is_ipv6)
+		a_v4 = a;
+	else if (memcmp(a, v4mapped_prefix, sizeof(v4mapped_prefix)) == 0)
+		a_v4 = a + 12;
+
+	for (size_t i = 0; i < response_subnet_filter.size(); ++i)
+	{
+		const SSubnetFilter& filter = response_subnet_filter[i];
+		if (filter.local)
+		{
+			if (filter.is_ipv6 != sock.is_ipv6)
+				continue;
+
+			const unsigned char* local_addr = sock.is_ipv6 ?
+				reinterpret_cast<const unsigned char*>(&sock.addr_ipv6.sin6_addr) :
+				reinterpret_cast<const unsigned char*>(&sock.addr_ipv4.sin_addr);
+			const size_t addr_len = sock.is_ipv6 ? sizeof(sock.addr_ipv6.sin6_addr) : sizeof(sock.addr_ipv4.sin_addr);
+
+			//Socket bound to any address (fallback if interfaces could not be enumerated) -- cannot determine local subnet
+			if (isUnspecifiedAddr(local_addr, addr_len))
+				return true;
+
+			unsigned int prefix_len = filter.prefix_len;
+			if (filter.iface_prefix && sock.prefix_len != 0)
+				prefix_len = sock.prefix_len;
+
+			if (prefixMatch(a, addr_len, local_addr, addr_len, prefix_len))
+				return true;
+		}
+		else if (filter.is_ipv6)
+		{
+			if (sock.is_ipv6
+				&& prefixMatch(a, 16, filter.addr, sizeof(filter.addr), filter.prefix_len))
+				return true;
+		}
+		else if (a_v4 != NULL
+			&& prefixMatch(a_v4, 4, filter.addr, 4, filter.prefix_len))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 int FileClient::getReconnectTriesDecr()
@@ -218,6 +544,12 @@ void FileClient::bindToNewInterfaces()
 					new_udpsock.addr_ipv4 = source_addr;
 					new_udpsock.udpsock = udpsock;
 					new_udpsock.broadcast_addr = *((struct sockaddr_in *)ifap->ifa_broadaddr);
+					if (ifap->ifa_netmask != NULL
+						&& ifap->ifa_netmask->sa_family == AF_INET)
+					{
+						new_udpsock.prefix_len = netmaskToPrefixLen(
+							reinterpret_cast<const unsigned char*>(&((struct sockaddr_in *)ifap->ifa_netmask)->sin_addr), 4);
+					}
 
 					udpsocks.push_back(new_udpsock);
 
@@ -269,6 +601,12 @@ void FileClient::bindToNewInterfaces()
 					new_udpsock.is_ipv6 = true;
 					new_udpsock.addr_ipv6 = source_addr;
 					new_udpsock.udpsock = udpsock;
+					if (ifap->ifa_netmask != NULL
+						&& ifap->ifa_netmask->sa_family == AF_INET6)
+					{
+						new_udpsock.prefix_len = netmaskToPrefixLen(
+							reinterpret_cast<const unsigned char*>(&((struct sockaddr_in6 *)ifap->ifa_netmask)->sin6_addr), 16);
+					}
 
 					rc = bind(udpsock, (struct sockaddr *)&source_addr, sizeof(source_addr));
 					if (rc < 0)
@@ -456,6 +794,7 @@ void FileClient::bindToNewInterfaces()
 				new_udpsock.is_ipv6 = false;
 				new_udpsock.addr_ipv4 = source_addr;
 				new_udpsock.udpsock = udpsock;
+				new_udpsock.prefix_len = getOnLinkPrefixLen(reinterpret_cast<sockaddr*>(&source_addr));
 
 				udpsocks.push_back(new_udpsock);
 
@@ -524,6 +863,7 @@ void FileClient::bindToNewInterfaces()
 					new_udpsock.is_ipv6 = true;
 					new_udpsock.addr_ipv6 = source_addr;
 					new_udpsock.udpsock = udpsock;
+					new_udpsock.prefix_len = getOnLinkPrefixLen(reinterpret_cast<sockaddr*>(&source_addr));
 
 					udpsocks.push_back(new_udpsock);
 
@@ -732,6 +1072,8 @@ _u32 FileClient::GetServers(bool start, const std::vector<SAddrHint> &addr_hints
 
 			starttime=Server->getTimeMS();
 
+			curr_addr_hints = addr_hints;
+
 			servers.clear();
 			servernames.clear();
 			wvservers.clear(); 
@@ -803,7 +1145,17 @@ _u32 FileClient::GetServers(bool start, const std::vector<SAddrHint> &addr_hints
 						{
 							continue;
         				}
-						if(err>2&&buffer[0]==ID_PONG)
+						const void* sender_addr = udpsocks[i].is_ipv6 ? static_cast<const void*>(&sender_v6.sin6_addr)
+							: static_cast<const void*>(&sender_v4.sin_addr);
+						if(err>2&&buffer[0]==ID_PONG
+							&& !isAllowedResponseSource(udpsocks[i], sender_addr, curr_addr_hints))
+						{
+							char str[INET6_ADDRSTRLEN] = {};
+							inet_ntop(udpsocks[i].is_ipv6 ? AF_INET6 : AF_INET, const_cast<void*>(sender_addr), str, INET6_ADDRSTRLEN);
+							Server->Log(std::string("Ignoring discovery response from ") + str +
+								" (not in broadcast_response_subnets)", LL_DEBUG);
+						}
+						else if(err>2&&buffer[0]==ID_PONG)
 						{
 							int version=(unsigned char)buffer[1];
 							if(version==FILECLIENT_VERSION)

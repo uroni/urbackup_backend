@@ -216,9 +216,36 @@ private:
 				sockaddr_in6 addr_ipv6;
 			};
 			sockaddr_in broadcast_addr;
+			//On-link prefix length of the interface address. 0 if unknown
+			unsigned int prefix_len;
+
+			SSocket() : prefix_len(0) {}
 		};
 
 		std::string ipToString(SSocket& s);
+
+		struct SSubnetFilter
+		{
+			bool is_ipv6;
+			//Subnet relative to the address of the interface the response was received on
+			bool local;
+			//Use on-link prefix length of the interface (prefix_len is the fallback if unknown)
+			bool iface_prefix;
+			unsigned char addr[16];
+			unsigned int prefix_len;
+
+			SSubnetFilter() : is_ipv6(false), local(false), iface_prefix(false), addr(), prefix_len(0) {}
+		};
+
+		void initResponseSubnetFilter();
+
+		bool parseResponseSubnetFilter(const std::string& subnets);
+
+		bool isAllowedResponseSource(const SSocket& sock, const void* addr, const std::vector<SAddrHint>& addr_hints);
+
+		std::vector<SSubnetFilter> response_subnet_filter;
+		bool response_subnet_filter_any;
+		std::vector<SAddrHint> curr_addr_hints;
 
         std::vector<SSocket> udpsocks;
         IPipe *tcpsock;
