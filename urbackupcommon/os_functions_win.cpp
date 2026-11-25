@@ -1848,6 +1848,36 @@ namespace
 	}
 
 	/**
+	* Splits PATH like cmd.exe: ';' inside double quotes does not
+	* separate entries (e.g. "C:\a;b";C:\c), quotes are removed
+	*/
+	std::vector<std::string> popen_split_path(const std::string& path)
+	{
+		std::vector<std::string> ret;
+		std::string cur;
+		bool in_quotes = false;
+		for (size_t i = 0; i < path.size(); ++i)
+		{
+			char ch = path[i];
+			if (ch == '"')
+			{
+				in_quotes = !in_quotes;
+			}
+			else if (ch == ';' && !in_quotes)
+			{
+				ret.push_back(cur);
+				cur.clear();
+			}
+			else
+			{
+				cur += ch;
+			}
+		}
+		ret.push_back(cur);
+		return ret;
+	}
+
+	/**
 	* Resolves the executable like the shell would (PATH and PATHEXT),
 	* but without searching the current working directory.
 	*/
@@ -1867,13 +1897,10 @@ namespace
 			return name;
 		}
 
-		std::vector<std::string> dirs;
-		Tokenize(popen_getenv(L"PATH"), dirs, ";");
+		std::vector<std::string> dirs = popen_split_path(popen_getenv(L"PATH"));
 		for (size_t i = 0; i < dirs.size(); ++i)
 		{
 			std::string dir = dirs[i];
-			if (dir.size() > 1 && dir[0] == '"' && dir[dir.size() - 1] == '"')
-				dir = dir.substr(1, dir.size() - 2);
 			if (dir.empty())
 				continue;
 			if (dir[dir.size() - 1] != '\\' && dir[dir.size() - 1] != '/')
@@ -2091,6 +2118,13 @@ namespace
 				|| script[script.size() - 1] == L'\\')
 			{
 				SetLastError(ERROR_BAD_PATHNAME);
+				return false;
+			}
+
+			// cmd.exe would run and print an error instead of failing
+			if ((os_get_file_type(ConvertFromWchar(script)) & EFileType_File) == 0)
+			{
+				SetLastError(ERROR_FILE_NOT_FOUND);
 				return false;
 			}
 
