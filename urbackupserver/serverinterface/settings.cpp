@@ -811,7 +811,7 @@ ACTION_IMPL(settings)
 					int lclientid = watoi(it->second["clientid"]);
 					ServerSettings client_settings(db, lclientid);
 					u.set("id", lclientid);
-					u.set("name", it->second["name"]);
+					u.set("name", it->second["clientname"]);
 					u.set("group", it->first);
 					u.set("groupname", it->second["groupname"]);
 

@@ -22,6 +22,7 @@
 #include "../../urbackupcommon/os_functions.h"
 #include "../../urlplugin/IUrlFactory.h"
 #include "backups.h"
+#include <algorithm>
 
 extern IUrlFactory *url_fak;
 
@@ -61,7 +62,17 @@ ACTION_IMPL(logs)
 		Tokenize(filter, s_filter, ",");
 		for(size_t i=0;i<s_filter.size();++i)
 		{
-			v_filter.push_back(watoi(s_filter[i]));
+			const int filter_clientid = watoi(s_filter[i]);
+			if(clientid.empty()
+				|| std::find(clientid.begin(), clientid.end(), filter_clientid)!=clientid.end())
+			{
+				v_filter.push_back(filter_clientid);
+			}
+		}
+
+		if(!clientid.empty() && v_filter.empty())
+		{
+			v_filter = clientid;
 		}
 	}
 	if(session!=NULL && rights!="none")
