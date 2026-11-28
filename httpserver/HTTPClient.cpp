@@ -43,6 +43,7 @@ const int HTTP_STATE_DONE=6;
 const int HTTP_STATE_WEBSOCKET = 7;
 
 const int HTTP_MAX_KEEPALIVE=15000;
+const _i64 HTTP_MAX_CONTENT_LENGTH=64*1024*1024;
 
 IMutex *CHTTPClient::share_mutex=nullptr;
 std::map<std::string, SShareProxy> CHTTPClient::shared_connections;
@@ -333,7 +334,16 @@ void CHTTPClient::processHeader(char ch)
 			str_map::iterator iter=http_params.find("CONTENT-LENGTH");
 			if( iter!=http_params.end() )
 			{
-				http_remaining_content=atoi(iter->second.c_str() );
+				_i64 content_length=watoi64(iter->second);
+				if( content_length<0 || content_length>HTTP_MAX_CONTENT_LENGTH )
+				{
+					Server->Log("HTTP request body too large", LL_WARNING);
+					pipe->Write("HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+					http_g_state=HTTP_STATE_DONE;
+					do_quit=true;
+					break;
+				}
+				http_remaining_content=static_cast<size_t>(content_length);
 				if( http_remaining_content>0 )
 				{
 					http_g_state=HTTP_STATE_CONTENT;
