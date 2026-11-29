@@ -24,6 +24,7 @@
 #include <sstream> 
 #include <map>
 #include <stdlib.h>
+#include "cryptoplugin/ICryptoFactory.h"
 
 #ifndef _WIN32
 #include <memory.h>
@@ -1345,4 +1346,24 @@ std::string PrettyPrintTime(int64 ms)
 	}
 
 	return ret;
+}
+
+bool constantTimeCompare(const std::string& a, const std::string& b, ICryptoFactory* crypto_fak)
+{
+	if (crypto_fak != NULL)
+	{
+		return crypto_fak->constantTimeCompare(a, b);
+	}
+
+	if (a.size() != b.size())
+	{
+		return false;
+	}
+
+	volatile unsigned char diff = 0;
+	for (size_t i = 0; i < a.size(); ++i)
+	{
+		diff |= static_cast<unsigned char>(a[i]) ^ static_cast<unsigned char>(b[i]);
+	}
+	return diff == 0;
 }

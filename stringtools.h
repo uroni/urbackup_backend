@@ -5,8 +5,17 @@
 #include <vector>
 #include <map>
 #include <algorithm>
+#if __cplusplus >= 201103L || (defined(_MSC_VER) && _MSC_VER >= 1600)
+#include <unordered_map>
+#define STRINGTOOLS_UNORDERED_NS std
+#else
+#include <tr1/unordered_map>
+#define STRINGTOOLS_UNORDERED_NS std::tr1
+#endif
 
 #include "Interface/Types.h"
+
+class ICryptoFactory;
 
 std::string getafter(const std::string &str,const std::string &data);
 std::string getafterinc(const std::string &str,const std::string &data);
@@ -57,6 +66,22 @@ std::string byteToHex(unsigned char ch);
 std::string bytesToHex(const unsigned char *b, size_t bsize);
 std::string bytesToHex(const std::string& data);
 std::string hexToBytes(const std::string& data);
+bool constantTimeCompare(const std::string& a, const std::string& b, ICryptoFactory* crypto_fak = NULL);
+
+struct ConstantTimeStringEqual
+{
+	bool operator()(const std::string& a, const std::string& b) const
+	{
+		return constantTimeCompare(a, b);
+	}
+};
+
+template<typename V>
+struct SecretKeyMap
+{
+	typedef STRINGTOOLS_UNORDERED_NS::unordered_map<std::string, V,
+		STRINGTOOLS_UNORDERED_NS::hash<std::string>, ConstantTimeStringEqual> type;
+};
 std::string htmldecode(std::string str, bool html=true, char xc='%');
 bool checkhtml(const std::string &str);
 std::string nl2br(std::string str);
