@@ -1,5 +1,6 @@
 #include <map>
 #include <vector>
+#include "stringtools.h"
 
 #include "Interface/SessionMgr.h"
 #include "Interface/Mutex.h"
@@ -30,7 +31,7 @@ private:
 	int SESSION_TIMEOUT_S;
 
 	std::vector<char> Pool;
-	std::map<std::string, SUser*> mSessions;
+	SecretKeyMap<SUser*>::type mSessions;
 
 	IMutex* sess_mutex;
 	ICondition* sess_cond;

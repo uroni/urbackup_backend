@@ -55,7 +55,7 @@ CSessionMgr::~CSessionMgr()
 	  if(!mSessions.empty() )
 	  {
 		  std::vector<std::string> sesids;
-		  for(std::map<std::string, SUser*>::iterator i=mSessions.begin();i!=mSessions.end();++i)
+		  for(SecretKeyMap<SUser*>::type::iterator i=mSessions.begin();i!=mSessions.end();++i)
 		  {
 			  sesids.push_back(i->first);
 		  }
@@ -105,7 +105,7 @@ std::string CSessionMgr::GenerateSessionIDWithUser(const std::string &pUsername,
 	if(update_user)
 	{
 		std::vector<std::string> to_remove;
-		for(std::map<std::string, SUser*>::iterator i=mSessions.begin();i!=mSessions.end();++i)
+		for(SecretKeyMap<SUser*>::type::iterator i=mSessions.begin();i!=mSessions.end();++i)
 		{
 			if( i->second->username==pUsername )
 			{
@@ -140,7 +140,7 @@ std::string CSessionMgr::GenerateSessionIDWithUser(const std::string &pUsername,
 SUser *CSessionMgr::getUser(const std::string &pSID, const std::string &pIdentData, bool update)
 {
 	IScopedLock lock( sess_mutex );
-	std::map<std::string, SUser*>::iterator i=mSessions.find(pSID);
+	SecretKeyMap<SUser*>::type::iterator i=mSessions.find(pSID);
 	if( i!=mSessions.end() )
 	{
 		if( i->second->ident_data!=pIdentData )
@@ -211,7 +211,7 @@ void CSessionMgr::lockUser(SUser *user)
 bool CSessionMgr::RemoveSession(const std::string &pSID)
 {
 	IScopedLock lock( sess_mutex );
-	std::map<std::string, SUser*>::iterator i=mSessions.find(pSID);
+	SecretKeyMap<SUser*>::type::iterator i=mSessions.find(pSID);
 	if( i!=mSessions.end() )
 	{
 		SUser* user=i->second;
@@ -249,7 +249,7 @@ unsigned int CSessionMgr::TimeoutSessions(void)
 	IScopedLock lock( sess_mutex );
 	int64 ttime=Server->getTimeMS();
 	std::vector<std::string> to_timeout;
-	for(std::map<std::string, SUser*>::iterator i=mSessions.begin();i!=mSessions.end();++i)
+	for(SecretKeyMap<SUser*>::type::iterator i=mSessions.begin();i!=mSessions.end();++i)
 	{
 		int64 diff=ttime-i->second->lastused;
 		if( diff > (unsigned int)(SESSION_TIMEOUT_S)*1000 )

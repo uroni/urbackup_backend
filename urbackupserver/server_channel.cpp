@@ -153,8 +153,8 @@ namespace
 
 int ServerChannelThread::img_id_offset=0;
 IMutex* ServerChannelThread::restore_token_mutex = NULL;
-std::map<std::string, ServerChannelThread::SRestoreToken> ServerChannelThread::restore_tokens;
-std::map<std::string, ServerChannelThread::SRestoreToken> ServerChannelThread::restore_tokens_used;
+SecretKeyMap<ServerChannelThread::SRestoreToken>::type ServerChannelThread::restore_tokens;
+SecretKeyMap<ServerChannelThread::SRestoreToken>::type ServerChannelThread::restore_tokens_used;
 
 void ServerChannelThread::initOffset()
 {
@@ -202,7 +202,7 @@ void ServerChannelThread::remove_restore_token(const std::string& token)
 {
 	IScopedLock lock(restore_token_mutex);
 
-	std::map<std::string, SRestoreToken>::iterator it = restore_tokens.find(token);
+	SecretKeyMap<SRestoreToken>::type::iterator it = restore_tokens.find(token);
 	if (it != restore_tokens.end())
 	{
 		restore_tokens.erase(it);
@@ -1765,12 +1765,12 @@ void ServerChannelThread::remove_extra_channel()
 void ServerChannelThread::timeout_restore_tokens_used()
 {
 	int64 ctime = Server->getTimeMS();
-	for (std::map<std::string, SRestoreToken>::iterator it = restore_tokens_used.begin();
+	for (SecretKeyMap<SRestoreToken>::type::iterator it = restore_tokens_used.begin();
 		it != restore_tokens_used.end();)
 	{
 		if (ctime - it->second.lasttime > 10 * 60 * 1000)
 		{
-			std::map<std::string, SRestoreToken>::iterator it_curr = it;
+			SecretKeyMap<SRestoreToken>::type::iterator it_curr = it;
 			++it;
 			restore_tokens_used.erase(it_curr);
 		}
@@ -1801,7 +1801,7 @@ bool ServerChannelThread::get_restore_token(const std::string& token, SRestoreTo
 {
 	IScopedLock lock(restore_token_mutex);
 
-	std::map<std::string, SRestoreToken>::iterator it = restore_tokens.find(token);
+	SecretKeyMap<SRestoreToken>::type::iterator it = restore_tokens.find(token);
 	if (it == restore_tokens.end())
 	{
 		it = restore_tokens_used.find(token);
@@ -1824,7 +1824,7 @@ bool ServerChannelThread::get_restore_token(const std::string& token, SRestoreTo
 	}
 	else
 	{
-		std::map<std::string, SRestoreToken>::iterator it_used = restore_tokens_used.find(token);
+		SecretKeyMap<SRestoreToken>::type::iterator it_used = restore_tokens_used.find(token);
 		if (it_used == restore_tokens_used.end())
 		{
 			it->second.lasttime = Server->getTimeMS();

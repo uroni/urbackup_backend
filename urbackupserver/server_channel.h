@@ -3,6 +3,7 @@
 #include "../Interface/Mutex.h"
 #include "../urbackupcommon/fileclient/socket_header.h"
 #include "../urbackupcommon/fileclient/tcpstack.h"
+#include "../stringtools.h"
 
 class ClientMain;
 class IDatabase;
@@ -126,8 +127,8 @@ private:
 	std::vector<ServerChannelThread*> extra_channel_threads;
 
 	static IMutex* restore_token_mutex;
-	static std::map<std::string, SRestoreToken> restore_tokens;
-	static std::map<std::string, SRestoreToken> restore_tokens_used;
+	static SecretKeyMap<SRestoreToken>::type restore_tokens;
+	static SecretKeyMap<SRestoreToken>::type restore_tokens_used;
 
 	int64 startup_timestamp;
 };
