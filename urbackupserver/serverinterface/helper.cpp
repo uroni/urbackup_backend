@@ -367,7 +367,7 @@ bool Helper::checkPassword(const std::string &username, const std::string &passw
 		{
 			std::string r_password=Server->GenerateHexMD5((session->mStr["rnd"]+password_md5));
 
-			if(r_password!=password)
+			if(!constantTimeCompare(r_password, password, crypto_fak))
 			{
 				return false;
 			}
@@ -391,7 +391,7 @@ bool Helper::checkPassword(const std::string &username, const std::string &passw
 					(res[0]["salt"]), pbkdf2_rounds));
 			}
 
-			if(db_password!=password_md5)
+			if(!constantTimeCompare(db_password, password_md5, crypto_fak))
 			{
 				return false;
 			}

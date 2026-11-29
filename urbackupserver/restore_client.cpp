@@ -32,8 +32,11 @@
 #include "dao/ServerBackupDao.h"
 #include "dao/ServerCleanupDao.h"
 #include "server.h"
+#include "../cryptoplugin/ICryptoFactory.h"
+#include "../stringtools.h"
 
 extern IFileServ* fileserv;
+extern ICryptoFactory* crypto_fak;
 
 
 namespace
@@ -484,7 +487,7 @@ namespace
 
 						for (size_t k = 0; k < tokens.size(); ++k)
 						{
-							if (access_tokens.tokens[j].token == tokens[k])
+							if (constantTimeCompare(access_tokens.tokens[j].token, tokens[k], crypto_fak))
 							{
 								if (!tids.empty()) tids += ",";
 								tids += convert(access_tokens.tokens[j].id);

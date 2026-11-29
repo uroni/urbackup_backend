@@ -4,6 +4,7 @@
 #include "../Interface/Mutex.h"
 #include "../Interface/ThreadPool.h"
 #include <vector>
+#include "../stringtools.h"
 
 class IPipeFile;
 
@@ -94,7 +95,7 @@ private:
 
 		bool operator==(const SIdentity& other)
 		{
-			return identity == other.identity;
+			return constantTimeCompare(identity, other.identity);
 		}
 
 		std::string identity;

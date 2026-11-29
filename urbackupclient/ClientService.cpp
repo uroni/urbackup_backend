@@ -1384,12 +1384,12 @@ bool ClientConnector::checkPassword(const std::string &pw, bool& change_pw)
 	static std::string stored_pw=getFile(pw_file);
 	static std::string stored_pw_change=getFile(pw_change_file);
 	std::string utf8_pw = (pw);
-	if(stored_pw_change==utf8_pw)
+	if(constantTimeCompare(stored_pw_change, utf8_pw, crypto_fak))
 	{
 		change_pw=true;
 		return true;
 	}
-	if(stored_pw==utf8_pw)
+	if(constantTimeCompare(stored_pw, utf8_pw, crypto_fak))
 	{
 		change_pw=false;
 		return true;

@@ -35,6 +35,16 @@ IFileServ *ServerIdentityMgr::filesrv=NULL;
 std::vector<std::string> ServerIdentityMgr::new_identities;
 std::vector<SSessionIdentity> ServerIdentityMgr::session_identities;
 
+bool SSessionIdentity::operator==(const SSessionIdentity& other) const
+{
+	return constantTimeCompare(ident, other.ident, crypto_fak);
+}
+
+bool SIdentity::operator==(const SIdentity& other) const
+{
+	return constantTimeCompare(ident, other.ident, crypto_fak);
+}
+
 #ifdef _WIN32
 const std::string server_ident_file="server_idents.txt";
 const std::string server_session_ident_file="session_idents.txt";
@@ -76,7 +86,7 @@ bool ServerIdentityMgr::checkServerSessionIdentity(const std::string &pIdentity,
 		int64 time = session_identities[i].onlinetime;
 		if(time<0) time*=-1;
 
-		if(session_identities[i].ident==pIdentity
+		if(constantTimeCompare(session_identities[i].ident, pIdentity, crypto_fak)
 			&& session_identities[i].endpoint==endpoint
 			&& Server->getTimeMS()-time<ident_online_timeout)
 		{

@@ -441,7 +441,7 @@ void InternetServiceConnector::ReceivePackets(IRunOtherCallback* run_other)
 								hmac_key=crypto_fak->generateBinaryPasswordHash(authkey, salt, (std::max)(iterations, client_iterations));
 
 								std::string hmac_loc=crypto_fak->generateBinaryPasswordHash(hmac_key, challenge, 1);								
-								if(hmac_loc==hmac
+								if(crypto_fak->constantTimeCompare(hmac_loc, hmac)
 									&& errmsg.empty())
 								{
 									if(id==ID_ISC_AUTH2 || id==ID_ISC_AUTH_TOKEN2)

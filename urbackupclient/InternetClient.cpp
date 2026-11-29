@@ -779,7 +779,7 @@ void InternetClientThread::operator()(void)
 		{
 			std::string hmac;
 			rd.getStr(&hmac);
-			if(hmac!=challenge_response)
+			if(!crypto_fak->constantTimeCompare(hmac, challenge_response))
 			{
 				std::string error = "Server authentification failed";
 				Server->Log(error, LL_ERROR);

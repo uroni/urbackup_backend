@@ -113,7 +113,7 @@ bool FileServ::checkIdentity(const std::string &pIdentity, bool tunneled)
 	IScopedLock lock(mutex);
 	for(size_t i=0;i<identities.size();++i)
 	{
-		if(identities[i].identity==pIdentity
+		if(constantTimeCompare(identities[i].identity, pIdentity)
 			&& (!identities[i].tunneled || tunneled) )
 		{
 			return true;

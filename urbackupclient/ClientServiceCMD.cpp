@@ -3064,7 +3064,7 @@ void ClientConnector::CMD_FILE_RESTORE(const std::string& cmd)
 
 	bool has_restore_token = false;
 	if (!restore_token.restore_token.empty()
-		&& params["restore_token"] == restore_token.restore_token
+		&& constantTimeCompare(params["restore_token"], restore_token.restore_token, crypto_fak)
 		&& Server->getTimeMS() - restore_token.restore_token_time<60*60*1000)
 	{
 		restore_token.restore_token = "";

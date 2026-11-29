@@ -20,10 +20,7 @@ struct SSessionIdentity
 	int64 onlinetime;
 	std::string secret_key;
 
-	bool operator==(const SSessionIdentity& other) const
-	{
-		return ident==other.ident;
-	}
+	bool operator==(const SSessionIdentity& other) const;
 };
 
 struct SPublicKeys
@@ -68,10 +65,7 @@ struct SIdentity
 	int64 onlinetime;
 	SPublicKeys publickeys;
 
-	bool operator==(const SIdentity& other) const
-	{
-		return ident==other.ident;
-	}
+	bool operator==(const SIdentity& other) const;
 };
 
 class ServerIdentityMgr

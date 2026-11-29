@@ -247,7 +247,7 @@ namespace
 				if(backup_tokens.tokens[i].token.empty())
 					continue;
 
-				if(backup_tokens.tokens[i].token==tokens[j])
+				if(constantTimeCompare(backup_tokens.tokens[i].token, tokens[j], crypto_fak))
 				{
 					return true;
 				}
@@ -412,7 +412,7 @@ namespace backupaccess
 					continue;
 
 				bool denied = false;
-				if(backup_tokens[i].token==tokens[j] &&
+				if(constantTimeCompare(backup_tokens[i].token, tokens[j], crypto_fak) &&
 					metadata.hasPermission(backup_tokens[i].id, denied))
 				{
 					has_permission=true;
