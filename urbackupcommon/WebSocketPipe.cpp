@@ -269,7 +269,7 @@ size_t WebSocketPipe::consume(char* buffer, size_t bsize, int write_timeoutms, s
 				has_error = true;
 			}
 
-			if (!(header_bits1 & 1)
+			if (!(header_bits1 & (1 << 7))
 				&& opcode != 0
 				&& opcode != 1
 				&& opcode != 2)
@@ -429,20 +429,24 @@ size_t WebSocketPipe::consume(char* buffer, size_t bsize, int write_timeoutms, s
 				if (opcode == 8)
 				{
 					//Close
-					char msg[2];
+					char msg[2 + 4];
 					msg[0] = header_bits1;
-					msg[1] = header_bits2 | (1<<7);
-					pipe->Write(msg, 2, write_timeoutms, true);
+					msg[1] = mask_writes ? static_cast<char>(1 << 7) : 0;
+					memcpy(&msg[2], masking_key, sizeof(masking_key));
+					IScopedLock lock(write_mutex.get());
+					pipe->Write(msg, mask_writes ? 6 : 2, write_timeoutms, true);
 					has_error = true;
 				}
 				else if (opcode == 9)
 				{
 					//Close
-					char msg[2];
+					char msg[2 + 4];
 					unsigned char opcode = 10; //pong
 					msg[0] = opcode | (1 << 7);
-					msg[1] = static_cast<char>(1<<7);
-					if (!pipe->Write(msg, 2, write_timeoutms, true))
+					msg[1] = mask_writes ? static_cast<char>(1 << 7) : 0;
+					memcpy(&msg[2], masking_key, sizeof(masking_key));
+					IScopedLock lock(write_mutex.get());
+					if (!pipe->Write(msg, mask_writes ? 6 : 2, write_timeoutms, true))
 					{
 						has_error = true;
 					}
