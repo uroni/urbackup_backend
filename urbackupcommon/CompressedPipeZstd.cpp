@@ -177,7 +177,11 @@ size_t CompressedPipeZstd::ProcessToBuffer(char *buffer, size_t bsize, bool from
 
 		VLOG(Server->Log("ZSTD_decompressStream(1) avail_in=" + convert(inf_in_last.size - inf_in_last.pos) + " avail_out=" + convert(bsize), LL_DEBUG));
 
-		size_t rc = ZSTD_decompressStream(inf_stream, &outBuffer, &inf_in_last);
+		size_t rc;
+		do
+		{
+			rc = ZSTD_decompressStream(inf_stream, &outBuffer, &inf_in_last);
+		} while (rc == 0 && inf_in_last.pos < inf_in_last.size && outBuffer.pos < outBuffer.size);
 		
 		assert(bsize >= outBuffer.size - outBuffer.pos);
 		size_t used = outBuffer.pos;
@@ -211,7 +215,11 @@ size_t CompressedPipeZstd::ProcessToBuffer(char *buffer, size_t bsize, bool from
 	outBuffer.pos = 0;
 
 	VLOG(Server->Log("ZSTD_decompressStream(2) avail_in=" + convert(input_buffer_size) + " avail_out=" + convert(bsize), LL_DEBUG));
-	size_t rc = ZSTD_decompressStream(inf_stream, &outBuffer, &inf_in_last);
+	size_t rc;
+	do
+	{
+		rc = ZSTD_decompressStream(inf_stream, &outBuffer, &inf_in_last);
+	} while (rc == 0 && inf_in_last.pos < inf_in_last.size && outBuffer.pos < outBuffer.size);
 
 	size_t used = outBuffer.pos;
 	VLOG(Server->Log("rc=" + convert(rc) + " used=" + convert(used)+" avail_in = " + convert(inf_in_last.size - inf_in_last.pos) + " avail_out = " + convert(outBuffer.size - outBuffer.pos), LL_DEBUG));
