@@ -23,7 +23,11 @@ void WebSocketConnector::Execute(str_map& GET, THREAD_ID tid, str_map& PARAMS, I
 	for (size_t i = 0; i < protocols.size(); ++i)
 		protocols[i] = strlower(trim(protocols[i]));
 
-	if (std::find(protocols.begin(), protocols.end(), "urbackup") == protocols.end())
+	// urbackup2: extended payload lengths in network byte order
+	const bool rfc_lengths = std::find(protocols.begin(), protocols.end(), "urbackup2") != protocols.end();
+
+	if (!rfc_lengths
+		&& std::find(protocols.begin(), protocols.end(), "urbackup") == protocols.end())
 	{
 		pipe->Write("HTTP/1.1 500 urbackup protocol not supported\r\nConnection: Close\r\n\r\n");
 		delete pipe;
@@ -46,13 +50,13 @@ void WebSocketConnector::Execute(str_map& GET, THREAD_ID tid, str_map& PARAMS, I
 		"Connection: Upgrade\r\n"
 		"Sec-WebSocket-Accept: ") + base64_encode(reinterpret_cast<const unsigned char*>(key_response.data()),
 			static_cast<unsigned int>(key_response.size())) + "\r\n"
-		"Sec-WebSocket-Protocol: urbackup\r\n\r\n");
+		"Sec-WebSocket-Protocol: " + (rfc_lengths ? "urbackup2" : "urbackup") + "\r\n\r\n");
 
 	ICustomClient* client = wrapped_service->createClient();
 
 	str_map::iterator it_forwarded_for = PARAMS.find("X-FORWARDED-FOR");
 
-	WebSocketPipe* ws_pipe = new WebSocketPipe(pipe, false, true, std::string(), true);
+	WebSocketPipe* ws_pipe = new WebSocketPipe(pipe, false, true, std::string(), true, rfc_lengths);
 	PipeWakeupWrapper wakeupPipe(ws_pipe);
 
 	client->Init(tid, ws_pipe, it_forwarded_for != PARAMS.end() ? it_forwarded_for->second : endpoint_name, &wakeupPipe);

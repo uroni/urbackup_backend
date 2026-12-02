@@ -1304,7 +1304,7 @@ IPipe * InternetClient::connect(const SServerConnectionSettings & selected_serve
 			"Connection: Upgrade\r\n" +
 			authorization +
 			"Sec-WebSocket-Key: "+ websocket_key_str+"\r\n"
-			"Sec-WebSocket-Protocol: urbackup\r\n"
+			"Sec-WebSocket-Protocol: urbackup2, urbackup\r\n"
 			"Sec-WebSocket-Version: 13\r\n\r\n");
 
 		char buf[512];
@@ -1399,7 +1399,12 @@ IPipe * InternetClient::connect(const SServerConnectionSettings & selected_serve
 			header_map[key] = trim(getafter(":", headers[i]));
 		}
 
-		if (strlower(header_map["sec-websocket-protocol"]) != "urbackup")
+		// urbackup2: extended payload lengths in network byte order
+		const std::string ws_protocol = strlower(header_map["sec-websocket-protocol"]);
+		const bool rfc_lengths = ws_protocol == "urbackup2";
+
+		if (!rfc_lengths
+			&& ws_protocol != "urbackup")
 		{
 			Server->Log("Unknown web socket protocol \"" + header_map["sec-websocket-protocol"] + "\"", LL_ERROR);
 			Server->destroy(cs);
@@ -1435,7 +1440,7 @@ IPipe * InternetClient::connect(const SServerConnectionSettings & selected_serve
 			return NULL;
 		}
 
-		return new WebSocketPipe(cs, true, false, pipe_add, true);
+		return new WebSocketPipe(cs, true, false, pipe_add, true, rfc_lengths);
 	}
 #endif
 	

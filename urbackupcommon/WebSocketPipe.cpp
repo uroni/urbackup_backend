@@ -5,8 +5,8 @@
 #include "../stringtools.h"
 #include <memory.h>
 
-WebSocketPipe::WebSocketPipe(IPipe* pipe, const bool mask_writes, const bool expect_read_mask, std::string pipe_add, bool destroy_pipe)
-	: pipe(pipe), mask_writes(mask_writes), expect_read_mask(expect_read_mask), has_error(false),
+WebSocketPipe::WebSocketPipe(IPipe* pipe, const bool mask_writes, const bool expect_read_mask, std::string pipe_add, bool destroy_pipe, const bool rfc_lengths)
+	: pipe(pipe), mask_writes(mask_writes), expect_read_mask(expect_read_mask), rfc_lengths(rfc_lengths), has_error(false),
 	pipe_add(pipe_add), read_state(EReadState_Header1), destroy_pipe(destroy_pipe),
 	read_mutex(Server->createMutex()), write_mutex(Server->createMutex())
 {
@@ -122,7 +122,7 @@ bool WebSocketPipe::Write(const char* buffer, size_t bsize, int timeoutms, bool 
 		header[header_pos] = 127;
 		++header_pos;
 
-		uint64 payload_size = bsize;
+		uint64 payload_size = rfc_lengths ? big_endian(static_cast<uint64>(bsize)) : little_endian(static_cast<uint64>(bsize));
 		memcpy(&header[header_pos], &payload_size, sizeof(payload_size));
 		header_pos += sizeof(payload_size);
 	}
@@ -132,6 +132,7 @@ bool WebSocketPipe::Write(const char* buffer, size_t bsize, int timeoutms, bool 
 		++header_pos;
 
 		unsigned short payload_size = static_cast<unsigned short>(bsize);
+		payload_size = rfc_lengths ? big_endian(payload_size) : little_endian(payload_size);
 		memcpy(&header[header_pos], &payload_size, sizeof(payload_size));
 		header_pos += sizeof(payload_size);
 	}
@@ -334,7 +335,7 @@ size_t WebSocketPipe::consume(char* buffer, size_t bsize, int write_timeoutms, s
 			++consumed;
 			--remaining_size_bytes;
 
-			payload_size |= size_byte << (consumed_size_bytes * 8);
+			payload_size |= static_cast<uint64>(size_byte) << ((rfc_lengths ? remaining_size_bytes : consumed_size_bytes) * 8);
 			++consumed_size_bytes;
 
 			if (remaining_size_bytes == 0)

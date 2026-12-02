@@ -16,7 +16,8 @@ class WebSocketPipe : public IPipe
 	};
 
 public:
-	WebSocketPipe(IPipe* pipe, const bool mask_writes, const bool expect_read_mask, std::string pipe_add, bool destroy_pipe);
+	// rfc_lengths: extended payload lengths in network byte order (protocol "urbackup2")
+	WebSocketPipe(IPipe* pipe, const bool mask_writes, const bool expect_read_mask, std::string pipe_add, bool destroy_pipe, const bool rfc_lengths);
 	~WebSocketPipe();
 
 	virtual size_t Read(char* buffer, size_t bsize, int timeoutms = -1);
@@ -101,6 +102,7 @@ private:
 
 	const bool mask_writes;
 	const bool expect_read_mask;
+	const bool rfc_lengths;
 	IPipe* pipe;
 
 	EReadState read_state;
