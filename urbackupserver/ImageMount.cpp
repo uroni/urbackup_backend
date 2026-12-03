@@ -587,7 +587,7 @@ std::string ImageMount::get_mount_path(int backupid, int clientid, int partition
 		return ret;
 	}
 #else
-	ret = ExtractFilePath(image_inf.path) + "_mnt";
+	ret = ExtractFilePath(image_path.path) + "_mnt";
 
 	if (partition >= 0)
 	{
