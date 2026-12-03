@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <pwd.h>
+#include <grp.h>
 #ifdef __linux__
 #include <linux/loop.h>
 #endif
@@ -60,11 +61,44 @@ std::string handleFilename(std::string fn)
 	return fn;
 }
 
-int exec_wait(const std::string& path, bool keep_stdout, ...)
+//Called in the forked child: switch real and effective ids to the given user
+//(keeping access to /dev/kvm, otherwise libguestfs falls back to slow emulation)
+static void switch_to_user(uid_t uid)
 {
-	va_list vl;
-	va_start(vl, keep_stdout);
-	
+	passwd* user_info = getpwuid(uid);
+	if (user_info == NULL)
+	{
+		std::cerr << "Error looking up user " << uid << std::endl;
+		_exit(127);
+	}
+
+	int ngroups = 64;
+	std::vector<gid_t> groups(ngroups);
+	if (getgrouplist(user_info->pw_name, user_info->pw_gid, groups.data(), &ngroups) == -1)
+	{
+		groups.resize(ngroups);
+		if (getgrouplist(user_info->pw_name, user_info->pw_gid, groups.data(), &ngroups) == -1)
+			ngroups = 0;
+	}
+	groups.resize(ngroups);
+	if (groups.empty())
+		groups.push_back(user_info->pw_gid);
+
+	group* kvm_group = getgrnam("kvm");
+	if (kvm_group != NULL)
+		groups.push_back(kvm_group->gr_gid);
+
+	if (setgroups(groups.size(), groups.data()) != 0
+		|| setresgid(user_info->pw_gid, user_info->pw_gid, user_info->pw_gid) != 0
+		|| setresuid(uid, uid, uid) != 0)
+	{
+		std::cerr << "Error switching to user " << uid << ". Err: " << errno << std::endl;
+		_exit(127);
+	}
+}
+
+static int exec_wait_v(bool switch_user, uid_t uid, const std::string& path, bool keep_stdout, va_list vl)
+{
 	std::vector<char*> args;
 	args.push_back(const_cast<char*>(path.c_str()));
 	
@@ -74,7 +108,6 @@ int exec_wait(const std::string& path, bool keep_stdout, ...)
 		if(p==NULL) break;
 		args.push_back(const_cast<char*>(p));
 	}
-	va_end(vl);
 	
 	args.push_back(NULL);
 	
@@ -107,6 +140,11 @@ int exec_wait(const std::string& path, bool keep_stdout, ...)
 			}
 		}
 		
+		if(switch_user)
+		{
+			switch_to_user(uid);
+		}
+
 		int rc = execvp(path.c_str(), args.data());
 		exit(rc);
 	}
@@ -125,11 +163,8 @@ int exec_wait(const std::string& path, bool keep_stdout, ...)
 	}
 }
 
-int exec_wait(const std::string& path, std::string& stdout, ...)
+static int exec_wait_v(bool switch_user, uid_t uid, const std::string& path, std::string& stdout, va_list vl)
 {
-	va_list vl;
-	va_start(vl, stdout);
-	
 	std::vector<char*> args;
 	args.push_back(const_cast<char*>(path.c_str()));
 	
@@ -139,7 +174,6 @@ int exec_wait(const std::string& path, std::string& stdout, ...)
 		if(p==NULL) break;
 		args.push_back(const_cast<char*>(p));
 	}
-	va_end(vl);
 	
 	args.push_back(NULL);
 	
@@ -170,6 +204,11 @@ int exec_wait(const std::string& path, std::string& stdout, ...)
 		
 		close(pipefd[1]);
 		
+		if(switch_user)
+		{
+			switch_to_user(uid);
+		}
+
 		int rc = execvp(path.c_str(), args.data());
 		exit(rc);
 	}
@@ -197,6 +236,43 @@ int exec_wait(const std::string& path, std::string& stdout, ...)
 			return -1;
 		}
 	}
+}
+
+int exec_wait(const std::string& path, bool keep_stdout, ...)
+{
+	va_list vl;
+	va_start(vl, keep_stdout);
+	int rc = exec_wait_v(false, 0, path, keep_stdout, vl);
+	va_end(vl);
+	return rc;
+}
+
+int exec_wait(const std::string& path, std::string& stdout, ...)
+{
+	va_list vl;
+	va_start(vl, stdout);
+	int rc = exec_wait_v(false, 0, path, stdout, vl);
+	va_end(vl);
+	return rc;
+}
+
+//Runs the command fully (real and effective ids) as the given user
+int exec_wait_as(uid_t uid, const std::string& path, bool keep_stdout, ...)
+{
+	va_list vl;
+	va_start(vl, keep_stdout);
+	int rc = exec_wait_v(true, uid, path, keep_stdout, vl);
+	va_end(vl);
+	return rc;
+}
+
+int exec_wait_as(uid_t uid, const std::string& path, std::string& stdout, ...)
+{
+	va_list vl;
+	va_start(vl, stdout);
+	int rc = exec_wait_v(true, uid, path, stdout, vl);
+	va_end(vl);
+	return rc;
 }
 
 std::string find_urbackupsrv_cmd()
@@ -423,8 +499,24 @@ bool mount_linux_loop(const std::string& imagepath, int partition, int64 offset,
 		return false;
 	}
 
-	chown_dir(mountpoint);
-	chown_dir("/dev/loop"+convert(devnum));
+	//Run guestmount fully as the calling user (the server's user, e.g. urbackup or root).
+	//With only the effective uid switched to root libguestfs breaks, e.g. the supermin
+	//appliance rebuild fails because its child shells drop back to the real uid
+	uid_t caller_uid = getuid();
+	passwd* caller_info = getpwuid(caller_uid);
+	if(caller_info)
+	{
+		if(chown(mountpoint.c_str(), caller_uid, caller_info->pw_gid)!=0
+			|| chown(("/dev/loop"+convert(devnum)).c_str(), caller_uid, caller_info->pw_gid)!=0)
+		{
+			std::cerr << "Error changing owner of mountpoint/loop device. Err: " << errno << std::endl;
+		}
+	}
+	else
+	{
+		chown_dir(mountpoint);
+		chown_dir("/dev/loop"+convert(devnum));
+	}
 	
 	passwd* user_info = getpwnam("urbackup");
 	std::string uid = "uid=0";
@@ -440,11 +532,10 @@ bool mount_linux_loop(const std::string& imagepath, int partition, int64 offset,
 	std::cout << "Guestmount..." << std::endl;
 	std::string stdout;
 	bool mount_ok=true;
-	if(exec_wait("guestmount", stdout, "-r", "-n", "--format=raw", "-a", ("/dev/loop"+convert(devnum)).c_str(),
+	if(exec_wait_as(caller_uid, "guestmount", stdout, "-r", "-n", "--format=raw", "-a", ("/dev/loop"+convert(devnum)).c_str(),
 				"-o", "kernel_cache",
 				"-o", uid.c_str(),
 				"-o", gid.c_str(),
-				"-o", "allow_root",
 				"-m", "/dev/sda",
 				mountpoint.c_str(), NULL) )
 	{
@@ -463,11 +554,10 @@ bool mount_linux_loop(const std::string& imagepath, int partition, int64 offset,
 			std::cout << "Guestmount with dev " << stdout << std::endl;
 			
 			mount_ok=true;
-			if(exec_wait("guestmount", true, "-r", "-n", "--format=raw", "-a", ("/dev/loop"+convert(devnum)).c_str(),
+			if(exec_wait_as(caller_uid, "guestmount", true, "-r", "-n", "--format=raw", "-a", ("/dev/loop"+convert(devnum)).c_str(),
 				"-o", "kernel_cache",
 				"-o", uid.c_str(),
 				"-o", gid.c_str(),
-				"-o", "allow_root",
 				"-m", stdout.c_str(),
 				mountpoint.c_str(), NULL) )
 			{
@@ -673,7 +763,8 @@ bool unmount_image(const std::string& imagepath, int partition)
 	{
 #ifdef __linux__
 		std::cout << "Guestunmount..." << std::endl;
-		if(exec_wait("guestunmount", true, mountpoint.c_str(), NULL))
+		//Unmount as the user that mounted it (the calling server user, see mount_linux_loop and mount-vhd)
+		if(exec_wait_as(getuid(), "guestunmount", true, mountpoint.c_str(), NULL))
 		{
 			std::cerr << "Unmounting \"" << mountpoint << "\" failed." << std::endl;
 			ret = false;
