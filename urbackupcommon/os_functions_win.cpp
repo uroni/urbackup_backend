@@ -2305,6 +2305,12 @@ namespace
 	}
 }
 
+bool os_popen_build_cmdline(const std::string& exec_path, const std::vector<const char*>& args,
+	std::wstring& appname, std::wstring& cmdline)
+{
+	return popen_build_cmdline(exec_path, args, appname, cmdline);
+}
+
 int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stderr, ...)
 {
 	va_list vl;

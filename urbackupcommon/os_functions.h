@@ -174,6 +174,13 @@ POFILE* os_popen(const std::string& exec_path, const bool ret_stderr, const std:
 
 int os_pclose(POFILE* f);
 
+#ifdef _WIN32
+// Build application name and command line for CreateProcessW like os_popen
+// (safely quoted, batch files run via cmd.exe)
+bool os_popen_build_cmdline(const std::string& exec_path, const std::vector<const char*>& args,
+	std::wstring& appname, std::wstring& cmdline);
+#endif
+
 int64 os_last_error(std::string& message);
 
 std::string os_format_errcode(int64 errcode);

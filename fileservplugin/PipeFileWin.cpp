@@ -17,9 +17,10 @@
 **************************************************************************/
 
 #include "PipeFile.h"
+#include "../urbackupcommon/os_functions.h"
 
-PipeFile::PipeFile(const std::string& pCmd)
-	: PipeFileBase(pCmd),
+PipeFile::PipeFile(const std::string& exec_path, const std::vector<std::string>& args)
+	: PipeFileBase(cmdName(exec_path, args)),
 	hStderr(INVALID_HANDLE_VALUE),
 	hStdout(INVALID_HANDLE_VALUE)
 {
@@ -67,9 +68,21 @@ PipeFile::PipeFile(const std::string& pCmd)
 	start_info.hStdOutput = hStdoutW;
 	start_info.dwFlags |= STARTF_USESTDHANDLES;
 
-	BOOL b = CreateProcessW(NULL, const_cast<LPWSTR>(Server->ConvertToWchar(getFilename()).c_str()),
-		&saAttr, NULL, TRUE, 0, NULL, NULL, &start_info,
-		&proc_info);
+	std::vector<const char*> pargs;
+	pargs.reserve(args.size());
+	for (size_t i = 0; i < args.size(); ++i)
+		pargs.push_back(args[i].c_str());
+
+	std::wstring appname;
+	std::wstring cmdline;
+	BOOL b = os_popen_build_cmdline(exec_path, pargs, appname, cmdline);
+
+	if (b)
+	{
+		b = CreateProcessW(appname.c_str(), &cmdline[0],
+			&saAttr, NULL, TRUE, 0, NULL, NULL, &start_info,
+			&proc_info);
+	}
 
 	if(!b)
 	{

@@ -118,8 +118,9 @@ IFile* PipeSessions::getFile(const std::string& cmd, ScopedPipeFileUser& pipe_fi
 				return NULL;
 			}
 
-			script_cmd = "\"" + script_path +
-				"\" \"" + output_filename + "\" "+convert(backupnum);
+			std::vector<std::string> args;
+			args.push_back(output_filename);
+			args.push_back(convert(backupnum));
 
 			if (tar_file != NULL)
 			{
@@ -133,11 +134,11 @@ IFile* PipeSessions::getFile(const std::string& cmd, ScopedPipeFileUser& pipe_fi
 			}
 			else if (!l_tar_file)
 			{
-				nf = new PipeFile(script_cmd);
+				nf = new PipeFile(script_path, args);
 			}
 			else
 			{
-				nf = new PipeFileTar(script_cmd, backupnum, fn_random, output_filename, server_token, ident);
+				nf = new PipeFileTar(script_path, args, backupnum, fn_random, output_filename, server_token, ident);
 			}
 
 			if(nf->getHasError())

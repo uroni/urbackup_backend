@@ -146,8 +146,8 @@ namespace
 	}
 }
 
-PipeFileTar::PipeFileTar(const std::string & pCmd, int backupnum, int64 fn_random, std::string output_fn, const std::string& server_token, const std::string& identity)
-	: pipe_file(new PipeFileStore(new PipeFile(pCmd))), file_offset(0), mutex(Server->createMutex()), backupnum(backupnum), has_next(false), output_fn(output_fn), fn_random(fn_random),
+PipeFileTar::PipeFileTar(const std::string& exec_path, const std::vector<std::string>& args, int backupnum, int64 fn_random, std::string output_fn, const std::string& server_token, const std::string& identity)
+	: pipe_file(new PipeFileStore(new PipeFile(exec_path, args))), file_offset(0), mutex(Server->createMutex()), backupnum(backupnum), has_next(false), output_fn(output_fn), fn_random(fn_random),
 	server_token(server_token), identity(identity), hash_pos(0)
 {
 	sha_def_init(&sha_ctx);

@@ -45,11 +45,20 @@ static int clopipe(int* x)
 }
 #endif
 
-PipeFile::PipeFile(const std::string& pCmd)
-	: PipeFileBase(pCmd),
+PipeFile::PipeFile(const std::string& exec_path, const std::vector<std::string>& args)
+	: PipeFileBase(cmdName(exec_path, args)),
 		hStderr(0),
 		hStdout(0)
 {
+	std::vector<char*> argv;
+	argv.reserve(args.size() + 2);
+	argv.push_back(const_cast<char*>(exec_path.c_str()));
+	for (size_t i = 0; i < args.size(); ++i)
+		argv.push_back(const_cast<char*>(args[i].c_str()));
+	argv.push_back(NULL);
+
+	char* envp[] = {NULL};
+
 	int stdout_pipe[2];
 
 	if(clopipe(stdout_pipe) == -1)
@@ -92,11 +101,10 @@ PipeFile::PipeFile(const std::string& pCmd)
 		return;
 	}
 	
-	const char* argv[] = {"sh", "-c", &pCmd[0], NULL};
-	const char* envp[] = {NULL};
-	if(posix_spawn(&child_pid, "/bin/sh", &fa, NULL, const_cast<char**>(argv), const_cast<char**>(envp))!=0)
+	int rc = posix_spawn(&child_pid, exec_path.c_str(), &fa, NULL, argv.data(), envp);
+	if(rc!=0)
 	{
-		Server->Log("Error executing command: " + convert(errno), LL_ERROR);
+		Server->Log("Error executing command " + getFilename() + ": " + convert(rc), LL_ERROR);
 		has_error=true;
 		posix_spawn_file_actions_destroy(&fa);
 		return;
@@ -129,14 +137,9 @@ PipeFile::PipeFile(const std::string& pCmd)
 		close(stderr_pipe[0]);
 		close(stderr_pipe[1]);
 
-		int rc = system(pCmd.c_str());
+		execve(exec_path.c_str(), argv.data(), envp);
 		
-		if(rc>127)
-		{
-			rc = 127;
-		}
-		
-		_exit(rc);
+		_exit(127);
 	}
 	else
 	{

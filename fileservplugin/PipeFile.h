@@ -5,6 +5,8 @@
 #include "../Interface/Pipe.h"
 #include "PipeFileBase.h"
 #include <memory>
+#include <vector>
+#include <string>
 
 #ifdef _WIN32
 #include <Windows.h>
@@ -16,7 +18,16 @@
 class PipeFile : public PipeFileBase
 {
 public:
-	PipeFile(const std::string& pCmd);
+	PipeFile(const std::string& exec_path, const std::vector<std::string>& args);
+
+	//Name used for logging (not executed)
+	static std::string cmdName(const std::string& exec_path, const std::vector<std::string>& args)
+	{
+		std::string ret = "\"" + exec_path + "\"";
+		for (size_t i = 0; i < args.size(); ++i)
+			ret += " \"" + args[i] + "\"";
+		return ret;
+	}
 	~PipeFile();
 
 	virtual bool getExitCode(int& exit_code);
