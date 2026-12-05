@@ -636,7 +636,8 @@ bool CowFile::loadBitmap(const std::string& bitmap_fn)
 
 	bitmap.resize(bitmap_file->Size());
 
-	if(bitmap_file->Read(reinterpret_cast<char*>(&bitmap[0]), static_cast<_u32>(bitmap.size()))!=bitmap.size())
+	if(!bitmap.empty()
+		&& bitmap_file->Read(reinterpret_cast<char*>(bitmap.data()), static_cast<_u32>(bitmap.size()))!=bitmap.size())
 	{
 		return false;
 	}
