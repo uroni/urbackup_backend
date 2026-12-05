@@ -143,7 +143,7 @@ bool do_reload_dm_dev(uint64_t start, uint64_t size, const std::string& ttype, c
 bool do_message(const std::string& dev, const std::string& msg)
 {
     struct dm_task* dmt;
-    if (!(dmt = dm_task_create(DM_DEVICE_RELOAD)))
+    if (!(dmt = dm_task_create(DM_DEVICE_TARGET_MSG)))
         return false;
 
     if (!dm_task_set_name(dmt, strip_mapper(dev).c_str()))
@@ -194,6 +194,9 @@ bool has_snapshot_origin(const std::string& dev, bool& ret, uint64_t& start, uin
         char* target_type, * ptr_params;
         next = dm_get_next_target(dmt, next, &start, &length,
             &target_type, &ptr_params);
+
+        if (target_type == NULL)
+            break;
         
         ret = std::string(target_type) == "snapshot-origin";
         if (ptr_params != NULL)
@@ -236,8 +239,11 @@ bool get_era(const std::string& dev, int64_t& era)
         next = dm_get_next_target(dmt, next, &start, &length,
             &target_type, &ptr_params);
 
-        if (std::string(target_type) == "era")
+        if (target_type != NULL
+            && ptr_params != NULL
+            && std::string(target_type) == "era")
         {
+            // Status: <metadata block size> <#used metadata blocks>/<#total metadata blocks> <current era> <held metadata root | '-'>
             std::vector<std::string> toks;
             Tokenize(ptr_params, toks, " ");
 
@@ -251,7 +257,12 @@ bool get_era(const std::string& dev, int64_t& era)
                 era = watoi64(toks[2]);
                 if (convert(static_cast<long long int>(era)) != toks[2])
                 {
+                    ret = false;
                     std::cerr << "Unable to convert era to number" << std::endl;
+                }
+                else
+                {
+                    ret = true;
                 }
             }
         }
@@ -312,19 +323,21 @@ bool do_create_dm_snapshot(const std::string& dev, const std::string& dev_clone,
         return false;
     }
 
-    int64_t init_era;
-    if (get_era(dev_clone, init_era))
-    {
-        std::cout << "Checkpointing device for CBT..." << std::endl;
+    // Device is suspended now. Make sure it gets resumed on every return path
+    DMResumeDev resume_dev(dev, cookie);
 
-        if (!do_message(dev_clone, "checkpoint"))
-        {
-            if (!dm_udev_wait(cookie))
-        {
-            std::cerr << "Error waiting for udev cookie release (2)" << std::endl;
-        }
-            return false;
-        }
+    int64_t init_era;
+    if (!get_era(dev_clone, init_era))
+    {
+        std::cout << "No dm-era device. CBT not available." << std::endl;
+    }
+    else if (!do_message(dev_clone, "checkpoint"))
+    {
+        std::cout << "Checkpointing dm-era device failed. CBT not available." << std::endl;
+    }
+    else
+    {
+        std::cout << "Checkpointed device for CBT..." << std::endl;
 
         int64_t starttime = getTimeMS();
 
@@ -347,9 +360,11 @@ bool do_create_dm_snapshot(const std::string& dev, const std::string& dev_clone,
             std::cout << "CBT=type=era" << std::endl;
             std::cout << "CBT_FILE=" << era_access_dev << std::endl;
         }
+        else
+        {
+            std::cout << "dm-era did not advance after checkpoint. CBT not available." << std::endl;
+        }
     }
-
-    DMResumeDev resume_dev(dev, cookie);
 
 
     std::cout << "Creating snapshot device..." << std::endl;
