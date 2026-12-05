@@ -279,6 +279,8 @@ private:
 
 	std::string getAccessTokensParams(const std::string& tokens, bool with_clientname, const std::string& virtual_client);
 
+	static bool isImageRestoreChannel(const SChannel& channel);
+
 	static bool sendMessageToChannel(const std::string& msg, int timeoutms, const std::string& identity);
 
 	static int64 getLastBackupTime();

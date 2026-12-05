@@ -3868,6 +3868,15 @@ bool ClientConnector::sendMessageToChannel( const std::string& msg, int timeoutm
 	return false;
 }
 
+bool ClientConnector::isImageRestoreChannel(const SChannel& channel)
+{
+	//Image restore goes via the main client channel. The server allows the main client
+	//to restore its virtual clients' images. Channels of virtual clients would return
+	//duplicate results. Channels in use (e.g. by another image restore) cannot be messaged.
+	return channel.virtual_client.empty()
+		&& channel.state == SChannel::EChannelState_Idle;
+}
+
 std::string ClientConnector::getAccessTokensParams(const std::string& tokens, bool with_clientname, const std::string& virtual_client)
 {
     if(tokens.empty())
