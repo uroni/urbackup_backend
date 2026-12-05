@@ -731,6 +731,10 @@ bool mount_image(const std::string& imagepath, int partition, int64 offset, int6
 		{
 			std::cout << "UrBackup mount process returned non-zero return code" << std::endl;
 			os_remove_dir(mountpoint);
+			if(exec_wait("fusermount", true, "-u", devpoint.c_str(), NULL))
+			{
+				exec_wait("fusermount", true, "-u", "-z", devpoint.c_str(), NULL);
+			}
 			os_remove_dir(devpoint);
 			return false;
 		}
