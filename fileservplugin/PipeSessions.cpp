@@ -520,8 +520,8 @@ void PipeSessions::transmitFileMetadataAndFiledataWait(const std::string & publi
 		{
 			IScopedLock alock(active_shares_mutex);
 			active_shares[std::make_pair(sharename + "|" + server_token, active_shares_gen)]+=2;
-			metadatamsg.addUInt(active_shares_gen);
-			datamsg.addUInt(active_shares_gen);
+			metadatamsg.addUInt64(active_shares_gen);
+			datamsg.addUInt64(active_shares_gen);
 		}	
 
 		it->second.input_pipe->Write(datamsg.getDataPtr(), datamsg.getDataSize());
