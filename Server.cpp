@@ -86,6 +86,9 @@
 #	include <unistd.h>
 #	include <sys/types.h>
 #	include <pwd.h>
+#	include <sys/stat.h>
+#	include <fcntl.h>
+#	include <dirent.h>
 #	include "config.h"
 #endif
 #include "StaticPluginRegistration.h"
@@ -111,6 +114,65 @@ const size_t MAX_THREAD_ID=std::string::npos;
 
 namespace
 {
+#ifndef _WIN32
+	void set_cloexec_if_same_file(int fd, const struct stat& file_stat)
+	{
+		struct stat fd_stat;
+		if (fstat(fd, &fd_stat) == 0
+			&& fd_stat.st_dev == file_stat.st_dev
+			&& fd_stat.st_ino == file_stat.st_ino)
+		{
+			int flags = fcntl(fd, F_GETFD, 0);
+			if (flags != -1)
+			{
+				fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+			}
+		}
+	}
+
+	//std::fstream does not expose its fd and cannot open with O_CLOEXEC,
+	//so look for the fd(s) referring to the file and set FD_CLOEXEC on them.
+	//This prevents scripts we start from inheriting the file handle.
+	void set_cloexec_for_file(const std::string& fn)
+	{
+		struct stat file_stat;
+		if (stat(fn.c_str(), &file_stat) != 0)
+		{
+			return;
+		}
+
+		DIR* dir = opendir("/proc/self/fd");
+		if (dir != NULL)
+		{
+			int dir_fd = dirfd(dir);
+			struct dirent* entry;
+			while ((entry = readdir(dir)) != NULL)
+			{
+				if (entry->d_name[0] < '0' || entry->d_name[0] > '9')
+				{
+					continue;
+				}
+
+				int fd = atoi(entry->d_name);
+				if (fd != dir_fd)
+				{
+					set_cloexec_if_same_file(fd, file_stat);
+				}
+			}
+			closedir(dir);
+		}
+		else
+		{
+			//No /proc (e.g. macOS, FreeBSD)
+			int max_fd = getdtablesize();
+			for (int fd = 0; fd < max_fd; ++fd)
+			{
+				set_cloexec_if_same_file(fd, file_stat);
+			}
+		}
+	}
+#endif
+
 	//GetTickCount64 for Windows Server 2003
 #ifdef _WIN32
 	typedef ULONGLONG(WINAPI GetTickCount64_t)(VOID);
@@ -506,6 +568,8 @@ void CServer::setLogFile(const std::string &plf, std::string chown_user)
 	if(logfile.is_open() )
 	{
 #ifndef _WIN32
+		set_cloexec_for_file(logfile_fn);
+
 		if(!chown_user.empty())
 		{
 			char buf[1000];

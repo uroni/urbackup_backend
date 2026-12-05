@@ -62,7 +62,20 @@ CServiceAcceptor::CServiceAcceptor(IService * pService, std::string pName, unsig
 	do_exit=false;
 	has_error=false;
 #ifndef _WIN32
-	pipe(xpipe);
+#if defined(O_CLOEXEC) && !defined(__APPLE__) && !defined(__FreeBSD__)
+	int rc_pipe = pipe2(xpipe, O_CLOEXEC);
+#else
+	int rc_pipe = pipe(xpipe);
+	if (rc_pipe == 0)
+	{
+		fcntl(xpipe[0], F_SETFD, fcntl(xpipe[0], F_GETFD, 0) | FD_CLOEXEC);
+		fcntl(xpipe[1], F_SETFD, fcntl(xpipe[1], F_GETFD, 0) | FD_CLOEXEC);
+	}
+#endif
+	if (rc_pipe != 0)
+	{
+		Server->Log(name + ": Error creating exit pipe. Errno: " + convert(errno), LL_ERROR);
+	}
 #endif
 
 	int rc;

@@ -167,7 +167,17 @@ bool write_file_only_admin(const std::string& data, const std::string& fn)
 
 bool write_file_only_admin(const std::string& data, const std::string& fn)
 {
-	int fd = open(fn.c_str(), O_WRONLY | O_CREAT | O_TRUNC, S_IRWXU);
+	int flags = O_WRONLY | O_CREAT | O_TRUNC;
+#ifdef O_CLOEXEC
+	flags |= O_CLOEXEC;
+#endif
+	int fd = open(fn.c_str(), flags, S_IRWXU);
+#ifndef O_CLOEXEC
+	if(fd!=-1)
+	{
+		fcntl(fd, F_SETFD, fcntl(fd, F_GETFD, 0) | FD_CLOEXEC);
+	}
+#endif
 
 	if(fd==-1)
 	{

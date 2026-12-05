@@ -294,7 +294,17 @@ std::vector<std::string> get_user_groups(const std::string& username)
 
 bool write_token( std::string hostname, bool is_user, std::string accountname, const std::string &token_fn, ClientDAO &dao, const std::string& ext_token)
 {
-	int token_fd = creat((token_fn).c_str(), is_user?S_IRWXU:S_IRWXG);
+	int token_flags = O_WRONLY | O_CREAT | O_TRUNC;
+#ifdef O_CLOEXEC
+	token_flags |= O_CLOEXEC;
+#endif
+	int token_fd = open((token_fn).c_str(), token_flags, is_user?S_IRWXU:S_IRWXG);
+#ifndef O_CLOEXEC
+	if(token_fd!=-1)
+	{
+		fcntl(token_fd, F_SETFD, fcntl(token_fd, F_GETFD, 0) | FD_CLOEXEC);
+	}
+#endif
 
 	if(token_fd==-1)
 	{

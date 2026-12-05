@@ -7809,7 +7809,17 @@ bool IndexThread::finishCbtDatto(IFile* volfile, IFsFile* hdat_file, IFsFile* hd
 
 	int datto_num = watoi(getafter("/dev/datto", datto_dev));
 
-	int fd = open("/dev/datto-ctl", O_RDONLY);
+	int datto_flags = O_RDONLY;
+#ifdef O_CLOEXEC
+	datto_flags |= O_CLOEXEC;
+#endif
+	int fd = open("/dev/datto-ctl", datto_flags);
+#ifndef O_CLOEXEC
+	if (fd != -1)
+	{
+		fcntl(fd, F_SETFD, fcntl(fd, F_GETFD, 0) | FD_CLOEXEC);
+	}
+#endif
 	if (fd == -1)
 	{
 		VSSLog("Error opening /dev/datto-ctl", LL_ERROR);
