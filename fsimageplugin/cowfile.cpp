@@ -44,6 +44,7 @@
 #define lseek64 lseek
 #define stat64 stat
 #define fstat64 fstat
+#define pread64 pread
 #define off64_t off_t
 #endif
 
