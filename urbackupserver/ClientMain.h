@@ -344,7 +344,7 @@ private:
 		std::string path;
 	};
 
-	SPathComponents extractBackupComponents(const std::string& path, const std::string& backupfolder, const std::vector<std::string>& old_backupfolders);
+	SPathComponents extractBackupComponents(const std::string& path, const std::string& backupfolder, const std::vector<std::string>& old_backupfolders, const std::string& search_clientname);
 	std::string curr_image_format;
 
 	IPipe *pipe;

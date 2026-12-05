@@ -4087,7 +4087,14 @@ bool ClientMain::renameClient(const std::string & clientuid)
 
 	for (size_t i = 0; i < images.size(); ++i)
 	{
-		ClientMain::SPathComponents components = extractBackupComponents(images[i].path, backupfolder, old_backupfolders);
+		ClientMain::SPathComponents components = extractBackupComponents(images[i].path, backupfolder, old_backupfolders, old_name.name);
+
+		if (components.path.empty())
+		{
+			ServerLogger::Log(logid, "Could not determine backup path components of image with ID " + std::to_string(images[i].id) + " at \"" + images[i].path + "\""
+				" during rename of " + old_name.name + " to " + clientname + ". Keeping image path unchanged.", LL_WARNING);
+			continue;
+		}
 
 		std::string new_path = backupfolder + os_file_sep() + clientname + os_file_sep() + components.path;
 
@@ -4135,7 +4142,7 @@ bool ClientMain::renameClient(const std::string & clientuid)
 	return true;
 }
 
-ClientMain::SPathComponents ClientMain::extractBackupComponents(const std::string & path, const std::string& backupfolder, const std::vector<std::string>& old_backupfolders)
+ClientMain::SPathComponents ClientMain::extractBackupComponents(const std::string & path, const std::string& backupfolder, const std::vector<std::string>& old_backupfolders, const std::string& search_clientname)
 {
 	ClientMain::SPathComponents ret;
 
@@ -4159,15 +4166,15 @@ ClientMain::SPathComponents ClientMain::extractBackupComponents(const std::strin
 
 	if (off == std::string::npos)
 	{
-		size_t cpos = path.find(clientname);
-		if (cpos == std::string::npos)
+		if (search_clientname.empty())
 			return ret;
 
-		if (cpos == 0)
+		size_t cpos = path.find(os_file_sep() + search_clientname + os_file_sep());
+		if (cpos == std::string::npos || cpos == 0)
 			return ret;
 
-		ret.backupfolder = path.substr(0, cpos - 1);
-		off = cpos;
+		ret.backupfolder = path.substr(0, cpos);
+		off = cpos + 1;
 	}
 
 	size_t noff = path.find(os_file_sep(), off);
