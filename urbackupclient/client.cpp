@@ -3086,7 +3086,9 @@ bool IndexThread::readBackupScripts(bool full_backup)
 			continue;
 		}
 
-		std::string output = execute_script(script_cmd, full_backup?"0":"1");
+		std::vector<std::string> args;
+		args.push_back(full_backup ? "0" : "1");
+		std::string output = execute_script(script_cmd, args);
 
 		std::vector<std::string> lines;
 		Tokenize(output, lines, "\n");
@@ -6036,10 +6038,15 @@ void IndexThread::writeDir(std::fstream& out, const std::string& name, bool with
 	++file_id;;
 }
 
-std::string IndexThread::execute_script(const std::string& cmd, const std::string& args)
+std::string IndexThread::execute_script(const std::string& cmd, const std::vector<std::string>& args)
 {
 	std::string output;
-	int rc = os_popen("\""+cmd+"\"" + (args.empty() ? "" : (" "+args)), output);
+	std::vector<const char*> pargs;
+	pargs.reserve(args.size());
+	for (size_t i = 0; i < args.size(); ++i)
+		pargs.push_back(args[i].c_str());
+
+	int rc = os_popen(cmd, output, false, pargs);
 
 	if(rc!=0)
 	{

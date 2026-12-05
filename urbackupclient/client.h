@@ -520,7 +520,7 @@ private:
 	int execute_hook(std::string script_name, bool incr, std::string server_token, int* index_group, int* error_info=NULL);
 	int execute_prebackup_hook(bool incr, std::string server_token, int index_group);
 	int execute_postindex_hook(bool incr, std::string server_token, int index_group, IndexErrorInfo error_info);
-	std::string execute_script(const std::string& cmd, const std::string& args);
+	std::string execute_script(const std::string& cmd, const std::vector<std::string>& args);
 
 	int execute_preimagebackup_hook(bool incr, std::string server_token);
 
