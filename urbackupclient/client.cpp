@@ -3168,7 +3168,7 @@ bool IndexThread::readBackupScripts(bool full_backup)
 					if (filesrv != NULL)
 					{
 						filesrv->addScriptOutputFilenameMapping(new_script.outputname,
-							new_script.scriptname, tar_file);
+							curr_script_path + os_file_sep() + new_script.scriptname, tar_file);
 
 						if (j > 0)
 						{

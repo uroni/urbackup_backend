@@ -231,7 +231,7 @@ std::string FileServ::mapScriptOutputNameToScript(const std::string& script_fn, 
 	{
 		tar_file = false;
 		pipe_file = NULL;
-		return script_fn;
+		return std::string();
 	}
 }
 

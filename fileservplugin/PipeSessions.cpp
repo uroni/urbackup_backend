@@ -109,13 +109,16 @@ IFile* PipeSessions::getFile(const std::string& cmd, ScopedPipeFileUser& pipe_fi
 		{
 			std::string output_filename = ExtractFileName(script_cmd);
 
-			script_cmd.erase(script_cmd.size()-output_filename.size(), output_filename.size());
-
 			bool l_tar_file = false;
 			IPipeFile* pipe_file = NULL;
-			std::string script_filename = FileServ::mapScriptOutputNameToScript(output_filename, l_tar_file, pipe_file);
+			std::string script_path = FileServ::mapScriptOutputNameToScript(output_filename, l_tar_file, pipe_file);
+			if (script_path.empty())
+			{
+				Server->Log("Script output \"" + output_filename + "\" is not registered", LL_WARNING);
+				return NULL;
+			}
 
-			script_cmd = "\"" + script_cmd + script_filename +
+			script_cmd = "\"" + script_path +
 				"\" \"" + output_filename + "\" "+convert(backupnum);
 
 			if (tar_file != NULL)
