@@ -21,6 +21,6 @@ REM CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 REM TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE 
 REM SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. 
 
-call %~dp0\mariadbdump.conf.bat
+call "%~dp0mariadbdump.conf.bat"
 
-IF NOT %MARIADB_DUMP_ENABLED%==0 echo mariadbdump.bat mariadbdump.sql
+IF NOT "%MARIADB_DUMP_ENABLED%"=="0" echo scriptname=mariadbdump.bat^&outputname=mariadbdump.sql
