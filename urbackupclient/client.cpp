@@ -7666,7 +7666,7 @@ bool IndexThread::finishCbt(std::string volume, int shadow_id, std::string snap_
 		if (cbt_type == CbtType_Era)
 		{
 			std::string era_status;
-			if (os_popen("dmsetup status \"" + orig_dev + "\"", era_status)==0)
+			if (os_popen("dmsetup", era_status, false, "status", orig_dev.c_str(), (const char*)NULL)==0)
 			{
 				std::vector<std::string> toks;
 				Tokenize(era_status, toks, " ");
@@ -7981,7 +7981,7 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 
 	{
 		std::string era_err;
-		if (os_popen("dmsetup message \"" + dev_file + "\" 0 take_metadata_snap 2>&1", era_err) != 0)
+		if (os_popen("dmsetup", era_err, true, "message", dev_file.c_str(), "0", "take_metadata_snap", (const char*)NULL) != 0)
 		{
 			VSSLog("Error taking dm-era metadata snapshot of volume \"" + dev_file + "\": " + trim(era_err), LL_WARNING);
 			return false;
