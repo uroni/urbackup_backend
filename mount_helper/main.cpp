@@ -625,7 +625,7 @@ bool mount_mdconfig(const std::string& imagepath, int partition)
 			writestring(convert(i), unitpath.c_str());
 			
 			std::cout << "Loading kernel module..." << std::endl;
-			exec_wait("/sbin/kldload", true, "fuse.ko", NULL);
+			exec_wait("/sbin/kldload", true, "fusefs.ko", NULL);
 			
 			std::cout << "Mounting /dev/md"+convert(i)+"s"+convert(partition+1)<<" at " << mountpoint << " ..." << std::endl;
 			std::string dev = "/dev/md"+convert(i)+"s"+convert(partition+1);
