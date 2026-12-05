@@ -98,6 +98,9 @@ RUUID="a31725acca86421d"
 
 ORIG_DEVICE="/dev/mapper/$DEVNAME-$RUUID-clone"
 ERA_META_FN=".era-meta_3d41c58e-6724-4d47-8981-11c766a08a24"
+# Exists from layering in a new dm-era device until the client has successfully reset
+# its CBT data. Keeps requesting the reset if the backup that layered in dm-era fails.
+ERA_RESET_MARKER="$SNAP_MOUNTPOINT/.era-reset_3d41c58e-6724-4d47-8981-11c766a08a24"
 
 ERA_RESET=0
 if ! command -v era_dump >/dev/null 2>&1
@@ -106,6 +109,8 @@ then
 elif modprobe dm_era && ! dmsetup table "$DEVICE" | grep " era " > /dev/null 2>&1 && ! dmsetup table "$DEVICE" | grep " snapshot-origin " > /dev/null 2>&1
 then
 	echo "Layering in dm-era device..."
+	touch "$ERA_RESET_MARKER"
+	sync -f "$ERA_RESET_MARKER" 2>/dev/null || sync
 	META_SIZE=$(( (((DEV_SIZE*4)/1024)/512)*512 + 3*1024*1024 ))
 	if [ $META_SIZE -lt $((4*1024*1024)) ]
 	then
@@ -134,8 +139,13 @@ then
 	dmsetup table "$DEVNAME-$RUUID-era-metadata" | dmsetup create "$DEVNAME-$RUUID-era-metadata-access"
 	dd if=/dev/zero of=/dev/mapper/$DEVNAME-$RUUID-era-metadata bs=512 count=$(blockdev --getsz /dev/mapper/$DEVNAME-$RUUID-era-metadata) > /dev/null 2>&1
 	echo "0 $DEV_SIZE era /dev/mapper/$DEVNAME-$RUUID-era-metadata $ORIG_DEVICE 1024" | dmsetup create "$DEVNAME-$RUUID-clone"
-	echo "CBT=type=era&reset=1"
 	ERA_RESET=1
+fi
+
+if [ -e "$ERA_RESET_MARKER" ]
+then
+	echo "CBT=type=era&reset=1"
+	echo "CBT_RESET_MARKER=$ERA_RESET_MARKER"
 fi
 
 OVERLAY_FN="$SNAP_MOUNTPOINT/.overlay_2fefd007-3e48-4162-b2c6-45ccdda22f37_$SNAP_ID"

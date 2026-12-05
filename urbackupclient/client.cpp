@@ -1186,7 +1186,7 @@ void IndexThread::operator()(void)
 								{
 									sc_refs[k]->cbt = finishCbt(sc_refs[k]->target,
 										image_backup != 0 ? sc_refs[k]->save_id : -1, sc_refs[k]->volpath,
-										image_backup != 0, sc_refs[k]->cbt_file, sc_refs[k]->cbt_type);
+										image_backup != 0, sc_refs[k]->cbt_file, sc_refs[k]->cbt_type, sc_refs[k]->cbt_reset_marker);
 								}
 							}
 						}
@@ -1277,7 +1277,7 @@ void IndexThread::operator()(void)
 								{
 									sc_refs[k]->cbt = finishCbt(sc_refs[k]->target, 
 										image_backup != 0 ? sc_refs[k]->save_id : -1, sc_refs[k]->volpath,
-										image_backup != 0, sc_refs[k]->cbt_file, sc_refs[k]->cbt_type);
+										image_backup != 0, sc_refs[k]->cbt_file, sc_refs[k]->cbt_type, sc_refs[k]->cbt_reset_marker);
 								}
 							}
 						}
@@ -1774,7 +1774,7 @@ IndexThread::IndexErrorInfo IndexThread::indexDirs(bool full_backup, bool simult
 							if (sc_refs[k]->cbt)
 							{
 								sc_refs[k]->cbt = finishCbt(sc_refs[k]->target, -1, sc_refs[k]->volpath,
-									false, sc_refs[k]->cbt_file, sc_refs[k]->cbt_type);
+									false, sc_refs[k]->cbt_file, sc_refs[k]->cbt_type, sc_refs[k]->cbt_reset_marker);
 							}
 							postSnapshotProcessing(sc_refs[k], full_backup);
 						}
@@ -7008,7 +7008,7 @@ void IndexThread::run_sc_refs_cleanup()
 }
 
 bool IndexThread::finishCbt(std::string volume, int shadow_id, std::string snap_volume,
-	bool for_image_backup, std::string cbt_file, CbtType cbt_type)
+	bool for_image_backup, std::string cbt_file, CbtType cbt_type, std::string cbt_reset_marker)
 {
 #ifdef _WIN32
 	ScopedUnlockCbtMutex unlock_cbt_mutex;
@@ -7746,6 +7746,15 @@ bool IndexThread::finishCbt(std::string volume, int shadow_id, std::string snap_
 			if (!finishCbtEra2(hdat_img.get(), current_era))
 			{
 				return false;
+			}
+		}
+
+		if (!cbt_reset_marker.empty()
+			&& FileExists(cbt_reset_marker))
+		{
+			if (!Server->deleteFile(cbt_reset_marker))
+			{
+				VSSLog("Error deleting CBT reset marker " + cbt_reset_marker + ". " + os_last_error_str() + ". CBT will be reset again on next backup.", LL_WARNING);
 			}
 		}
 
@@ -9107,6 +9116,7 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 	std::string cbt_info;
 	std::string cbt_file;
 	bool cbt_reset = false;
+	std::string cbt_reset_marker;
 	
 	std::vector<FLockFile> flock_files;
 	for(size_t i=0;i<lines.size();++i)
@@ -9128,6 +9138,10 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 		else if(next(line, 0, "CBT_FILE="))
 		{
 			cbt_file = line.substr(9);
+		}
+		else if (next(line, 0, "CBT_RESET_MARKER="))
+		{
+			cbt_reset_marker = line.substr(17);
 		}
 		else if(next(line, 0, "SNAPSHOT="))
 		{
@@ -9241,6 +9255,8 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 
 	VSSLog("Shadowcopy path: "+tsc.path, LL_DEBUG);
 
+	dir->ref->cbt_reset_marker.clear();
+
 	if(!cbt_info.empty())
 	{
 		str_map cbt_params;
@@ -9269,6 +9285,7 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 			VSSLog("Resetting CBT information", LL_INFO);
 			dir->ref->cbt = true;
 			dir->ref->cbt_file.clear();
+			dir->ref->cbt_reset_marker = cbt_reset_marker;
 		}
 	}
 
@@ -9656,7 +9673,7 @@ void IndexThread::postSnapshotProcessing(SCDirs* scd, bool full_backup)
 			{
 				if (sc_refs[k]->cbt)
 				{
-					sc_refs[k]->cbt = finishCbt(sc_refs[k]->target, -1, sc_refs[k]->volpath, false, sc_refs[k]->cbt_file, sc_refs[k]->cbt_type);
+					sc_refs[k]->cbt = finishCbt(sc_refs[k]->target, -1, sc_refs[k]->volpath, false, sc_refs[k]->cbt_file, sc_refs[k]->cbt_type, sc_refs[k]->cbt_reset_marker);
 				}
 
 				postSnapshotProcessing(sc_refs[k], full_backup);

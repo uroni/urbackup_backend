@@ -125,6 +125,7 @@ struct SCRef
 	bool with_writers;
 	std::string cbt_file;
 	CbtType cbt_type;
+	std::string cbt_reset_marker;
 
 #ifndef _WIN32
 	std::vector<IFsFile::os_file_handle> flock_fds;
@@ -616,7 +617,7 @@ private:
 
 	bool prepareCbt(std::string volume);
 
-	bool finishCbt(std::string volume, int shadow_id, std::string snap_volume, bool for_image_backup, std::string cbt_file, CbtType cbt_type);
+	bool finishCbt(std::string volume, int shadow_id, std::string snap_volume, bool for_image_backup, std::string cbt_file, CbtType cbt_type, std::string cbt_reset_marker = std::string());
 
 #ifndef _WIN32
 	bool finishCbtDatto(IFile* volfile, IFsFile* hdat_file, IFsFile* hdat_img, std::string volume, int shadow_id, std::string snap_volume, bool for_image_backup, std::string cbt_file);
