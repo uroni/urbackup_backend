@@ -7672,15 +7672,28 @@ bool IndexThread::finishCbt(std::string volume, int shadow_id, std::string snap_
 
 		if (cbt_type == CbtType_Era)
 		{
+			if (hdat_file.get() != NULL)
+				Server->deleteFile(hdat_file->getFilename() + ".era");
+			if (hdat_img.get() != NULL)
+				Server->deleteFile(hdat_img->getFilename() + ".era");
+
+			std::string era_dev = fs_dev + "-a31725acca86421d-clone";
 			std::string era_status;
-			if (os_popen("dmsetup", era_status, false, "status", orig_dev.c_str(), (const char*)NULL)==0)
+			if (os_popen("dmsetup", era_status, false, "status", era_dev.c_str(), (const char*)NULL)==0)
 			{
+				// <start> <length> era <metadata block size> <#used>/<#total> <current era> <held metadata root | '-'>
 				std::vector<std::string> toks;
-				Tokenize(era_status, toks, " ");
-				if (toks.size() > 1)
+				Tokenize(trim(era_status), toks, " ");
+				if (toks.size() > 5
+					&& toks[2] == "era")
 				{
-					current_era = watoi64(toks[2]);
+					current_era = watoi64(toks[5]);
 				}
+			}
+
+			if (current_era <= 0)
+			{
+				VSSLog("Could not get current era of dm-era device " + era_dev + ". Next backup will not use CBT.", LL_INFO);
 			}
 		}
 
@@ -8005,6 +8018,33 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 		}
 	}
 
+	// Drops the metadata snapshot on every return path (after era_dump was closed)
+	class DropEraMetadataSnap
+	{
+	public:
+		DropEraMetadataSnap(IndexThread* index_thread, const std::string& dev_file)
+			: index_thread(index_thread), dev_file(dev_file), dropped(false) {}
+		~DropEraMetadataSnap() {
+			drop();
+		}
+		bool drop() {
+			if (dropped)
+				return true;
+			dropped = true;
+			std::string era_err;
+			if (os_popen("dmsetup", era_err, true, "message", dev_file.c_str(), "0", "drop_metadata_snap", (const char*)NULL) != 0)
+			{
+				index_thread->VSSLog("Error dropping dm-era metadata snapshot of volume \"" + dev_file + "\": " + trim(era_err), LL_WARNING);
+				return false;
+			}
+			return true;
+		}
+	private:
+		IndexThread* index_thread;
+		std::string dev_file;
+		bool dropped;
+	} drop_era_metadata_snap(this, dev_file);
+
 	if (hdat_img != NULL)
 	{
 		if (hdat_img->Write(0, reinterpret_cast<char*>(&shadow_id), sizeof(shadow_id)) != sizeof(shadow_id))
@@ -8034,6 +8074,20 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 		VSSLog("Error running command \"era_dump --logical "+cbt_file+"\"", LL_WARNING);
 		return false;
 	}
+
+	// Closes era_dump on early return
+	class ClosePin
+	{
+	public:
+		ClosePin(POFILE*& pin) : pin(pin) {}
+		~ClosePin() {
+			if (pin != NULL)
+				os_pclose(pin);
+		}
+	private:
+		POFILE*& pin;
+	} close_pin(pin);
+
 	FILE* in = pin->fp;
 
 	char buf[4096];
@@ -8262,16 +8316,15 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 
 
 	int rc = os_pclose(pin);
+	pin = NULL;
 	if (rc != 0)
 	{
 		VSSLog("Error running command \"era_dump --logical " + cbt_file + "\" rc " + convert(rc), LL_WARNING);
 		return false;
 	}
 		
-	std::string era_err;
-	if (os_popen("dmsetup", era_err, true, "message", dev_file.c_str(), "0", "drop_metadata_snap", (const char*)NULL) != 0)
+	if (!drop_era_metadata_snap.drop())
 	{
-		VSSLog("Error dropping dm-era metadata snapshot of volume \""+ dev_file +"\": "+trim(era_err), LL_WARNING);
 		return false;
 	}
 
@@ -9053,6 +9106,7 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 	std::string snapshot_target;
 	std::string cbt_info;
 	std::string cbt_file;
+	bool cbt_reset = false;
 	
 	std::vector<FLockFile> flock_files;
 	for(size_t i=0;i<lines.size();++i)
@@ -9062,6 +9116,14 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 		if(next(line, 0, "CBT="))
 		{
 			cbt_info = line.substr(4);
+
+			// A reset request must not be overridden by a later CBT line
+			str_map curr_cbt_params;
+			ParseParamStrHttp(cbt_info, &curr_cbt_params);
+			if (curr_cbt_params["reset"] == "1")
+			{
+				cbt_reset = true;
+			}
 		}
 		else if(next(line, 0, "CBT_FILE="))
 		{
@@ -9202,7 +9264,7 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 			dir->ref->cbt_file = cbt_file;
 		}
 
-		if (cbt_params["reset"] == "1")
+		if (cbt_reset)
 		{
 			VSSLog("Resetting CBT information", LL_INFO);
 			dir->ref->cbt = true;
