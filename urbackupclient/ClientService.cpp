@@ -1001,6 +1001,7 @@ void ClientConnector::ReceivePacketsInt(IRunOtherCallback* p_run_other)
 			if(tp!=std::string::npos)
 			{
 				server_token=cmd.substr(tp+7);
+				replaceNonAlphaNumeric(server_token, '_');
 				cmd.erase(tp, cmd.size()-tp);
 			}
 		}

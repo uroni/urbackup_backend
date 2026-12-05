@@ -1643,6 +1643,7 @@ void ClientConnector::CMD_FULL_IMAGE(const std::string &cmd, bool ident_ok)
 		ParseParamStrHttp(s_params, &params);
 
 		server_token=(params["token"]);
+		replaceNonAlphaNumeric(server_token, '_');
 		image_inf.image_letter=(params["letter"]);
 		image_inf.orig_image_letter = image_inf.image_letter;
 		image_inf.server_status_id = watoi(params["status_id"]);
@@ -1755,6 +1756,7 @@ void ClientConnector::CMD_INCR_IMAGE(const std::string &cmd, bool ident_ok)
 		ParseParamStrHttp(s_params, &params);
 
 		server_token=(params["token"]);
+		replaceNonAlphaNumeric(server_token, '_');
 
 		str_map::iterator f_hashsize=params.find("hashsize");
 		if(f_hashsize!=params.end())
@@ -3065,6 +3067,7 @@ void ClientConnector::CMD_FILE_RESTORE(const std::string& cmd)
 		client_token_encrypted = false;
 	}
 	std::string server_token=params["server_token"];
+	replaceNonAlphaNumeric(server_token, '_');
 	int64 restore_id=watoi64(params["id"]);
 	int64 status_id=watoi64(params["status_id"]);
 	int64 log_id=watoi64(params["log_id"]);
