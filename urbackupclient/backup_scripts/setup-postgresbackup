@@ -57,8 +57,8 @@ urbackupclientctl set-settings -k virtual_clients -v wal
 
 echo "Adding path to backup..."
 
-mkdir -p $POSTGRESQL_WAL_DIR/{incoming,staging,backup}
-chown postgres:postgres $POSTGRESQL_WAL_DIR/{incoming,staging,backup}
+mkdir -p "$POSTGRESQL_WAL_DIR/incoming" "$POSTGRESQL_WAL_DIR/staging" "$POSTGRESQL_WAL_DIR/backup"
+chown postgres:postgres "$POSTGRESQL_WAL_DIR/incoming" "$POSTGRESQL_WAL_DIR/staging" "$POSTGRESQL_WAL_DIR/backup"
 
 urbackupclientctl add-backupdir --keep -d $POSTGRESQL_WAL_DIR/backup -v wal
 
