@@ -972,15 +972,20 @@ int action_mount_vhd(std::vector<std::string> args)
 		if(FileExists(tmpmountpoint+"/volume"))
 		{
 			std::cout << "Mounting..." << std::endl;
+			std::string volume = tmpmountpoint + "/volume";
+			std::string output;
 			int rc;
 			if (guestmount_arg.getValue())
 			{
-				rc = system(("guestmount -r --format=raw -a \"" + tmpmountpoint + "/volume\" -o \"" + mount_options_arg.getValue() + "\" -m /dev/sda \"" + mountpoint_arg.getValue() + "\"").c_str());
+				rc = os_popen("guestmount", output, true, "-r", "--format=raw", "-a", volume.c_str(),
+					"-o", mount_options_arg.getValue().c_str(), "-m", "/dev/sda", mountpoint_arg.getValue().c_str(), (const char*)NULL);
 			}
 			else
 			{
-				rc = system(("mount -v -o \"" + mount_options_arg.getValue() + "\" \"" + tmpmountpoint + "/volume\" \"" + mountpoint_arg.getValue() + "\"").c_str());
+				rc = os_popen("mount", output, true, "-v", "-o", mount_options_arg.getValue().c_str(),
+					volume.c_str(), mountpoint_arg.getValue().c_str(), (const char*)NULL);
 			}
+			std::cout << output;
 			if(rc!=0)
 			{
 				std::cout << "Mounting failed." << std::endl;
