@@ -38,6 +38,7 @@ IServer *Server;
 
 const char* mdconfig_path = "/sbin/mdconfig";
 const char* umount_path = "/sbin/umount";
+const char* ntfs3g_path = "/usr/local/bin/ntfs-3g";
 
 
 std::string getBackupfolderPath()
@@ -627,7 +628,8 @@ bool mount_mdconfig(const std::string& imagepath, int partition)
 			exec_wait("/sbin/kldload", true, "fuse.ko", NULL);
 			
 			std::cout << "Mounting /dev/md"+convert(i)+"s"+convert(partition+1)<<" at " << mountpoint << " ..." << std::endl;
-			if(system(("ntfs-3g -o ro /dev/md"+convert(i)+"s"+convert(partition+1)+" \""+ mountpoint+"\"").c_str())==0)
+			std::string dev = "/dev/md"+convert(i)+"s"+convert(partition+1);
+			if(exec_wait(ntfs3g_path, true, "-o", "ro", dev.c_str(), mountpoint.c_str(), NULL)==0)
 			{
 				return true;
 			}
