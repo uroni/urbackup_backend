@@ -3916,9 +3916,17 @@ bool IndexThread::deleteShadowcopy(SCDirs *dir)
 		return false;
 	}
 
-	int rc = os_popen(scriptlocation +" "+guidToString(dir->ref->ssetid)+" "+escapeDirParam(dir->ref->volpath)
-		+" "+escapeDirParam(dir->dir)+" "+escapeDirParam(dir->target)+" "+escapeDirParam(dir->ref->target)
-		+ (dir->ref->clientsubname.empty() ? "" : (" " + escapeDirParam(dir->ref->clientsubname)))+" 2>&1", loglines);
+	std::string ssetid = guidToString(dir->ref->ssetid);
+	std::vector<const char*> args;
+	args.push_back(ssetid.c_str());
+	args.push_back(dir->ref->volpath.c_str());
+	args.push_back(dir->dir.c_str());
+	args.push_back(dir->target.c_str());
+	args.push_back(dir->ref->target.c_str());
+	if (!dir->ref->clientsubname.empty())
+		args.push_back(dir->ref->clientsubname.c_str());
+
+	int rc = os_popen(scriptlocation, loglines, true, args);
 	if(rc!=0)
 	{
 		VSSLog("Error removing snapshot to "+dir->target, LL_ERROR);
@@ -4063,9 +4071,17 @@ bool IndexThread::deleteSavedShadowCopy( SShadowCopy& scs, SShadowCopyContext& c
 		return false;
 	}
 
-	int rc = os_popen(scriptlocation + " "+guidToString(scs.ssetid)+" "+escapeDirParam(scs.path)+" "+escapeDirParam(scs.tname)
-		+" "+escapeDirParam(scs.path)+" "+escapeDirParam(scs.orig_target)
-		+ (scs.clientsubname.empty() ? "" : (" " + escapeDirParam(scs.clientsubname))), loglines);
+	std::string ssetid = guidToString(scs.ssetid);
+	std::vector<const char*> args;
+	args.push_back(ssetid.c_str());
+	args.push_back(scs.path.c_str());
+	args.push_back(scs.tname.c_str());
+	args.push_back(scs.path.c_str());
+	args.push_back(scs.orig_target.c_str());
+	if (!scs.clientsubname.empty())
+		args.push_back(scs.clientsubname.c_str());
+
+	int rc = os_popen(scriptlocation, loglines, false, args);
 	if(rc!=0)
 	{
 		VSSLog("Error removing snapshot to "+scs.orig_target, LL_ERROR);
@@ -8997,9 +9013,16 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 	GUID ssetid = randomGuid();
 
 	std::string loglines;
-	int rc = os_popen(scriptlocation +" "+guidToString(ssetid)+" "+escapeDirParam(dir->ref->target)+" "+
-		escapeDirParam(dir->dir)+" "+escapeDirParam(dir->orig_target)
-		+ (index_clientsubname.empty()?"":(" " + escapeDirParam(index_clientsubname)))+" 2>&1", loglines);
+	std::string ssetid_str = guidToString(ssetid);
+	std::vector<const char*> args;
+	args.push_back(ssetid_str.c_str());
+	args.push_back(dir->ref->target.c_str());
+	args.push_back(dir->dir.c_str());
+	args.push_back(dir->orig_target.c_str());
+	if (!index_clientsubname.empty())
+		args.push_back(index_clientsubname.c_str());
+
+	int rc = os_popen(scriptlocation, loglines, true, args);
 
 	if(rc!=0)
 	{
@@ -9210,11 +9233,6 @@ bool IndexThread::get_volumes_mounted_locally()
 
 
 #endif //!_WIN32
-
-std::string IndexThread::escapeDirParam( const std::string& dir )
-{
-	return "\""+greplace("\"", "\\\"", dir)+"\"";
-}
 
 int IndexThread::getShadowId(const std::string & volume, IFile* hdat_img)
 {

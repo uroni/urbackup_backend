@@ -586,8 +586,6 @@ private:
 
 	std::string escapeListName(const std::string& listname);
 
-	std::string escapeDirParam(const std::string& dir);
-
 	void writeTokens();
 
 	void setFlags(unsigned int flags);
