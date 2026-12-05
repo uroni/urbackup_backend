@@ -1421,6 +1421,7 @@ void ClientConnector::CMD_CHANNEL(const std::string &cmd, IScopedLock *g_lock, c
 		ParseParamStrHttp(s_params, &params);
 		int capa = watoi(params["capa"]);
 		token = params["token"];
+		replaceNonAlphaNumeric(token, '_');
 
 		if (params["startup"] == "1")
 		{
