@@ -4258,12 +4258,16 @@ void IndexThread::execute_postbackup_hook(std::string scriptname, int group, con
 	memset(&pi, 0, sizeof(PROCESS_INFORMATION) );
 	si.cb=sizeof(STARTUPINFO);
 
-	std::string clientsubname_san = greplace("\"", "", clientsubname);
-	clientsubname_san = greplace("\\", "", clientsubname_san);
+	std::string group_str = convert(group);
+	std::vector<const char*> args;
+	args.push_back(group_str.c_str());
+	args.push_back(clientsubname.c_str());
 
-	std::string quoted_script_name = greplace(" ", "\" \"", Server->getServerWorkingDir() + "\\" + scriptname + ".bat");
+	std::wstring appname;
+	std::wstring cmdline;
 
-	if (!CreateProcessW(L"C:\\Windows\\system32\\cmd.exe", (LPWSTR)(Server->ConvertToWchar("cmd.exe /C " + quoted_script_name + " " + convert(group) + " \"" + clientsubname_san + "\"")).c_str()
+	if (!os_popen_build_cmdline(Server->getServerWorkingDir() + "\\" + scriptname + ".bat", args, appname, cmdline)
+		|| !CreateProcessW(appname.c_str(), &cmdline[0]
 		, NULL, NULL, false, NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
 	{
 		Server->Log("Executing postfilebackup.bat failed: "+convert((int)GetLastError()), LL_INFO);
