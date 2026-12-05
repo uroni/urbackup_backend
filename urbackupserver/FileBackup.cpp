@@ -2304,6 +2304,12 @@ bool FileBackup::startFileMetadataDownloadThread()
 bool FileBackup::stopFileMetadataDownloadThread(bool stopped, size_t expected_embedded_metadata_files)
 {
 	const int64 metadata_waittime = 140000;
+	//An idle client sends a one byte ID_METADATA_NOP every 60s. On the wire that is at most
+	//34 bytes (zlib 7 + AES-GCM tag 16 + end marker 5 + WebSocket header 6). Only count more
+	//than the NOPs that fit into metadata_waittime (with margin) as progress
+	const int64 metadata_ping_size = 64;
+	const int64 metadata_ping_interval = 60000;
+	const int64 metadata_min_progress = metadata_ping_size * (metadata_waittime / metadata_ping_interval + 2);
 
 	if(metadata_download_thread.get()!=NULL)
 	{
@@ -2340,9 +2346,10 @@ bool FileBackup::stopFileMetadataDownloadThread(bool stopped, size_t expected_em
 
 				int64 new_transferred_bytes = metadata_download_thread->getTransferredBytes();
 
-				if (new_transferred_bytes > transferred_bytes)
+				if (new_transferred_bytes - transferred_bytes > metadata_min_progress)
 				{
 					last_transfer_time = Server->getTimeMS();
+					transferred_bytes = new_transferred_bytes;
 				}
 				else
 				{
@@ -2362,7 +2369,6 @@ bool FileBackup::stopFileMetadataDownloadThread(bool stopped, size_t expected_em
 					metadata_download_thread->setProgressLogEnabled(true);
 				}
 
-				transferred_bytes = new_transferred_bytes;
 				++attempt;
 			} while (true);
 		}
