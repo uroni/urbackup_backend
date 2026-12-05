@@ -2311,7 +2311,7 @@ namespace
 		{
 			std::string dm_table;
 			//TODO: Use ioctl here
-			if (os_popen("dmsetup table \"" + greplace("\"", "_", volfn) + "\"", dm_table)==0)
+			if (os_popen("dmsetup", dm_table, false, "table", volfn.c_str(), (const char*)NULL)==0)
 			{
 				std::vector<std::string> toks;
 				Tokenize(trim(dm_table), toks, " ");
@@ -2869,7 +2869,7 @@ bool ClientConnector::sendMBR(std::string dl, std::string &errmsg)
 	}
 
 	std::string blkid;
-	os_popen("blkid \"" + dl + "\" -o export", blkid);
+	os_popen("blkid", blkid, false, "-o", "export", "--", dl.c_str(), (const char*)NULL);
 	std::string fi_serial = trim(getbetween("UUID=", "\n", blkid));
 	std::string volume_name = "LINUX:"+dl;
 	std::string fi_name = trim(getbetween("PARTLABEL=", "\n", blkid));
