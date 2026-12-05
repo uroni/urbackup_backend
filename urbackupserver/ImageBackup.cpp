@@ -592,7 +592,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 
 	if(pParentvhd.empty())
 	{
-		tcpstack.Send(cc, identity+"FULL IMAGE letter="+pLetter+"&token="+server_token+chksum_str);
+		tcpstack.Send(cc, identity+"FULL IMAGE letter="+pLetter+"&token="+EscapeParamString(server_token)+chksum_str);
 	}
 	else
 	{
@@ -620,7 +620,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 			}
 		}
 		
-		std::string ts=identity+"INCR IMAGE letter="+pLetter+"&hashsize="+convert(hashfile->Size())+"&token="+server_token+chksum_str+ prevbitmap_str;
+		std::string ts=identity+"INCR IMAGE letter="+pLetter+"&hashsize="+convert(hashfile->Size())+"&token="+EscapeParamString(server_token)+chksum_str+ prevbitmap_str;
 		size_t rc=tcpstack.Send(cc, ts);
 		if(rc==0)
 		{
@@ -833,7 +833,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 				if(pParentvhd.empty())
 				{
 					std::string cmd = identity+"FULL IMAGE letter="+pLetter+"&start="+convert(continue_block)
-						+"&shadowid="+convert(snapshot_id)+ "&status_id=" + convert(status_id)+"&token="+ server_token;
+						+"&shadowid="+convert(snapshot_id)+ "&status_id=" + convert(status_id)+"&token="+ EscapeParamString(server_token);
 					if(transfer_bitmap)
 					{
 						cmd+="&bitmap=1";
@@ -861,7 +861,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 				else
 				{
 					std::string ts = "INCR IMAGE letter="+pLetter+"&start=" + convert(continue_block) + "&shadowid=" + convert(snapshot_id) + "&hashsize="
-						+ convert(parenthashfile->Size()) + "&status_id=" + convert(status_id) + "&token=" + server_token;
+						+ convert(parenthashfile->Size()) + "&status_id=" + convert(status_id) + "&token=" + EscapeParamString(server_token);
 					if(transfer_bitmap)
 					{
 						ts+="&bitmap=1";
