@@ -118,9 +118,12 @@ bool AESGCMDecryption::put( const char *data, size_t data_size)
 						decryption_filter.Put(0);
 				}
 
-				if(has_copy && data_size-escaped_zeros>0)
+				if(has_copy)
 				{
-					decryption_filter.Put(reinterpret_cast<const byte*>(data_copy.data()), data_size-escaped_zeros);
+					if(data_size-escaped_zeros>0)
+					{
+						decryption_filter.Put(reinterpret_cast<const byte*>(data_copy.data()), data_size-escaped_zeros);
+					}
 				}
 				else if(data_size>0)
 				{
