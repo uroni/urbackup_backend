@@ -1347,10 +1347,13 @@ static int os_popen_int(const std::string& exec_path, const std::vector<const ch
 		}
 	}
 
-	if(posix_spawn(&child_pid, exec_path.c_str(), &fa, NULL, const_cast<char**>(args.data()), environ)!=0)
+	int spawn_rc = posix_spawn(&child_pid, exec_path.c_str(), &fa, NULL, const_cast<char**>(args.data()), environ);
+	if(spawn_rc!=0)
 	{
+		// posix_spawn returns the error instead of setting errno
 		posix_spawn_file_actions_destroy(&fa);
 		close(pipefd[1]);
+		errno = spawn_rc;
 		return -1;
 	}
 
@@ -1393,8 +1396,10 @@ static int os_open_read(const pid_t child_pid, int pipefd[2], std::string& ret)
 		return -1;
 	if(WIFEXITED(status))
 		return WEXITSTATUS(status);
-	else
-		return -1;
+
+	// Terminated by signal: not an OS error, don't leave a stale errno
+	errno = 0;
+	return -1;
 }
 
 static std::vector<const char*> os_popen_build_argv(const std::string& exec_path, const std::vector<const char*>& args)
@@ -1437,7 +1442,9 @@ int os_popen(const std::string& exec_path, std::string& ret, const bool ret_stde
 	int porc = os_popen_int(find_executable(exec_path), os_popen_build_argv(exec_path, args), pipefd, ret_stderr, child_pid);
 	if(porc!=0)
 	{
+		int err = errno;
 		close(pipefd[0]);
+		errno = err;
 		return porc;
 	}
 

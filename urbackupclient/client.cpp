@@ -4189,7 +4189,21 @@ int IndexThread::execute_hook(std::string script_name, bool incr, std::string se
 	std::string output;
 	int rc = os_popen(script_name, output, true, args);
 
-	if (rc != 0 && !output.empty())
+	if (rc == -1)
+	{
+		std::string errmsg;
+		int64 err = os_last_error(errmsg);
+		if (err != 0)
+		{
+			VSSLog("Executing script \"" + script_name + "\" failed: " + errmsg + " (code: " + convert(err) + ")", LL_ERROR);
+		}
+		else
+		{
+			VSSLog("Script \"" + script_name + "\" terminated abnormally", LL_ERROR);
+		}
+		VSSLogLines(output, LL_ERROR);
+	}
+	else if (rc != 0)
 	{
 		Server->Log("Script \"" + script_name + "\" returned with error code " + convert(rc), LL_WARNING);
 		VSSLogLines(output, LL_ERROR);
