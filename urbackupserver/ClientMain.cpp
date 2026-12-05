@@ -1085,7 +1085,7 @@ void ClientMain::operator ()(void)
 				client_token_key = "client_token_d";
 			}
 
-			std::string ret = sendClientMessageRetry("FILE RESTORE "+ client_token_key +"="+restore_identity+"&server_token="+curr_server_token+
+			std::string ret = sendClientMessageRetry("FILE RESTORE "+ client_token_key +"="+restore_identity+"&server_token="+EscapeParamString(curr_server_token)+
 				"&id="+convert(restore_id)+"&status_id="+convert(status_id)+
 				"&log_id="+convert(log_id.first)+(restore_token.empty()?"":"&restore_token="+restore_token)+
 				"&restore_path="+EscapeParamString(restore_path)+
