@@ -167,7 +167,7 @@ class Connector
 public:
 	static std::vector<SBackupDir> getSharedPaths(bool use_change_pw);
 	static std::string getSharedPathsRaw();
-	static bool saveSharedPaths(const std::vector<SBackupDir> &res);
+	static bool saveSharedPaths(const std::vector<SBackupDir> &res, std::string* errmsg = NULL);
 	static std::string getStatusRaw();
 	static std::string getStatusRawNoWait();
 	static SStatus getStatus(void);

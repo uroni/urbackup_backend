@@ -60,6 +60,25 @@ echo "Adding path to backup..."
 mkdir -p "$POSTGRESQL_WAL_DIR/incoming" "$POSTGRESQL_WAL_DIR/staging" "$POSTGRESQL_WAL_DIR/backup"
 chown postgres:postgres "$POSTGRESQL_WAL_DIR/incoming" "$POSTGRESQL_WAL_DIR/staging" "$POSTGRESQL_WAL_DIR/backup"
 
-urbackupclientctl add-backupdir --keep -d $POSTGRESQL_WAL_DIR/backup -v wal
+echo "Waiting for server to connect virtual client 'wal'..."
+
+TRIES=0
+while true
+do
+	RC=0
+	urbackupclientctl add-backupdir --keep -d "$POSTGRESQL_WAL_DIR/backup" -v wal 2>/dev/null || RC=$?
+	if [ $RC = 0 ]
+	then
+		break
+	fi
+	TRIES=$((TRIES+1))
+	if [ $RC != 4 ] || [ $TRIES -ge 60 ]
+	then
+		echo "ERROR: Adding $POSTGRESQL_WAL_DIR/backup to virtual client 'wal' failed. Make sure the client is connected to a server, then run:"
+		echo "urbackupclientctl add-backupdir --keep -d \"$POSTGRESQL_WAL_DIR/backup\" -v wal"
+		exit 1
+	fi
+	sleep 10
+done
 
 echo "Configured PostgreSQL backup successfully."

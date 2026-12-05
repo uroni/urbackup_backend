@@ -278,7 +278,7 @@ std::vector<SBackupDir> Connector::getSharedPaths(bool use_change_pw)
 	return ret;
 }
 
-bool Connector::saveSharedPaths(const std::vector<SBackupDir> &res)
+bool Connector::saveSharedPaths(const std::vector<SBackupDir> &res, std::string* errmsg)
 {
 	std::string args="all_virtual_clients=1&enable_client_paths_use=1";
 	size_t idx = 0;
@@ -312,7 +312,11 @@ bool Connector::saveSharedPaths(const std::vector<SBackupDir> &res)
 	std::string d = getResponse("SAVE BACKUP DIRS", args, true);
 
 	if (d != "OK")
+	{
+		if (errmsg != NULL)
+			*errmsg = d;
 		return false;
+	}
 	else
 		return true;
 }

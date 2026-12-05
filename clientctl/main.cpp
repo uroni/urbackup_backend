@@ -1280,8 +1280,15 @@ int action_add_backupdir(std::vector<std::string> args)
 	
 	backup_dirs.push_back(new_dir);
 	
-	if (!Connector::saveSharedPaths(backup_dirs))
+	std::string errmsg;
+	if (!Connector::saveSharedPaths(backup_dirs, &errmsg))
 	{
+		if (errmsg == "err_virtual_client_not_found")
+		{
+			std::cerr << "Error: Virtual client not found (not yet connected to server?)" << std::endl;
+			return 4;
+		}
+
 		std::cerr << "Error adding new backup path via backend" << std::endl;
 		return 2;
 	}
@@ -1388,6 +1395,19 @@ int action_list_backupdirs(std::vector<std::string> args)
 	{
 		std::cerr << "Error retrieving current backup directories from backend" << std::endl;
 		return 1;
+	}
+
+	if (virtual_client_arg.isSet())
+	{
+		std::vector<SBackupDir> filtered;
+		for (size_t i = 0; i < backup_dirs.size(); ++i)
+		{
+			if (backup_dirs[i].virtual_client == virtual_client_arg.getValue())
+			{
+				filtered.push_back(backup_dirs[i]);
+			}
+		}
+		backup_dirs.swap(filtered);
 	}
 
 	if (backup_dirs.empty())

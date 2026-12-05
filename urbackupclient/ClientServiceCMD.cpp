@@ -905,6 +905,34 @@ void ClientConnector::CMD_SAVE_BACKUPDIRS(const std::string &cmd, str_map &param
 		return;
 	}
 
+	{
+		IDatabase *db = Server->getDatabase(Server->getThreadID(), URBACKUPDB_CLIENT);
+		IQuery *q = db->Prepare("SELECT group_offset FROM virtual_client_group_offsets WHERE virtual_client=?", false);
+		bool vc_found = true;
+		for (size_t i = 0; params.find("dir_" + convert(i)) != params.end(); ++i)
+		{
+			str_map::iterator vc_it = params.find("dir_" + convert(i) + "_virtual_client");
+			if (vc_it == params.end() || vc_it->second.empty())
+				continue;
+
+			q->Bind(vc_it->second);
+			db_results res = q->Read();
+			q->Reset();
+			if (res.empty())
+			{
+				vc_found = false;
+				break;
+			}
+		}
+		db->destroyQuery(q);
+
+		if (!vc_found)
+		{
+			tcpstack.Send(pipe, "err_virtual_client_not_found");
+			return;
+		}
+	}
+
 	if(saveBackupDirs(params, false, 0))
 	{
 		tcpstack.Send(pipe, "OK");
