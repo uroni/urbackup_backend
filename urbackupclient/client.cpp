@@ -4157,23 +4157,19 @@ int IndexThread::execute_hook(std::string script_name, bool incr, std::string se
 		return 0;
 	}
 
-	server_token = greplace("\"", "", server_token);
-	server_token = greplace("\\", "", server_token);
+	std::string index_group_param = index_group != NULL ? convert(*index_group) : std::string();
+	std::string error_info_param = error_info != NULL ? convert(*error_info) : std::string();
 
-	
-#ifdef _WIN32
-	//I ... waaa ... even ... :(
-	std::string quoted_script_name = greplace(" ", "\" \"", script_name);
-#else
-	std::string quoted_script_name = "\"" + greplace("\"", "\\\"", script_name) + "\"";
-#endif
+	std::vector<const char*> args;
+	args.push_back(incr ? "1" : "0");
+	args.push_back(server_token.c_str());
+	if (index_group != NULL)
+		args.push_back(index_group_param.c_str());
+	if (error_info != NULL)
+		args.push_back(error_info_param.c_str());
 
 	std::string output;
-	int rc = os_popen(quoted_script_name + " " + (incr ? "1" : "0") + " \"" 
-		+ server_token + "\" "
-		+ (index_group!=NULL ? convert(*index_group) : "" )
-		+ (error_info!=NULL ? convert(*error_info) : "" )
-		+" 2>&1", output);
+	int rc = os_popen(script_name, output, true, args);
 
 	if (rc != 0 && !output.empty())
 	{
