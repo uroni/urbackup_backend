@@ -112,7 +112,7 @@ void Partclone::init()
 		return;
 
 	std::string blkid_out;
-	if(os_popen("blkid", blkid_out, false, "-o", "export", dev->getFilename().c_str(), (const char*)NULL)!=0)
+	if(os_popen("blkid", blkid_out, false, "-o", "export", "--", dev->getFilename().c_str(), (const char*)NULL)!=0)
 	{
 		has_error = true;
 		return;
