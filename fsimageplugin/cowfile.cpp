@@ -197,6 +197,11 @@ CowFile::CowFile(const std::string &fn, bool pRead_only, uint64 pDstsize)
 		}
 #endif
 	}
+
+	if (is_open)
+	{
+		resizeBitmap();
+	}
 }
 
 CowFile::CowFile(const std::string &fn, const std::string &parent_fn, bool pRead_only, uint64 pDstsize)
@@ -582,6 +587,9 @@ bool CowFile::isBitmapSet(uint64 offset)
 	size_t bitmap_byte=(size_t)(block/8);
 	size_t bitmap_bit=block%8;
 
+	if(bitmap_byte>=bitmap.size())
+		return false;
+
 	unsigned char b=bitmap[bitmap_byte];
 
 	bool has_bit=((b & (1<<(7-bitmap_bit)))>0);
@@ -594,6 +602,13 @@ void CowFile::setBitmapBit(uint64 offset, bool v)
 	uint64 block=offset/blocksize;
 	size_t bitmap_byte=(size_t)(block/8);
 	size_t bitmap_bit=block%8;
+
+	if(bitmap_byte>=bitmap.size())
+	{
+		if(!v)
+			return;
+		bitmap.resize(bitmap_byte+1, 0);
+	}
 
 	unsigned char b=bitmap[bitmap_byte];
 
