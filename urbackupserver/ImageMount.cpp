@@ -414,7 +414,7 @@ void ImageMount::operator()()
 				it != mount_processes.end();)
 			{
 				std::map<SMountId, SMountProcess>::iterator it_curr = it++;
-				if (Server->getThreadPool()->waitFor(it_curr->second.ticket))
+				if (Server->getThreadPool()->waitFor(it_curr->second.ticket, 0))
 				{
 					mount_processes.erase(it_curr);
 				}
