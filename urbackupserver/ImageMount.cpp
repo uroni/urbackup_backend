@@ -544,8 +544,16 @@ std::string ImageMount::get_mount_path(int backupid, int clientid, int partition
 		{
 			if (!mount_image_int(backupid, partition, mounted_image, timeoutms, has_timeout, errmsg))
 			{
+				if (has_timeout)
+				{
+					//Mount thread is still running and adds the mounted image entry itself
+					return std::string();
+				}
 				image_mount_failed = true;
 			}
+
+			//The mount thread adds the mounted image entry
+			image_inf = backup_dao.getMountedImage(backupid, partition);
 		}
 		else
 		{
