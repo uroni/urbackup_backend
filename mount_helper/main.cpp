@@ -629,7 +629,9 @@ bool mount_mdconfig(const std::string& imagepath, int partition)
 			
 			std::cout << "Mounting /dev/md"+convert(i)+"s"+convert(partition+1)<<" at " << mountpoint << " ..." << std::endl;
 			std::string dev = "/dev/md"+convert(i)+"s"+convert(partition+1);
-			if(exec_wait(ntfs3g_path, true, "-o", "ro", dev.c_str(), mountpoint.c_str(), NULL)==0)
+			//Run ntfs-3g fully as root (real uid too). Otherwise it refuses to mount
+			//when the server does not run as root (setuid mount helper: ruid!=euid)
+			if(exec_wait_as(0, ntfs3g_path, true, "-o", "ro", dev.c_str(), mountpoint.c_str(), NULL)==0)
 			{
 				return true;
 			}
