@@ -25,6 +25,7 @@
 #	include "../Server.h"
 #	include <sys/types.h>
 #	include <pwd.h>
+#	include <grp.h>
 #	include <sys/wait.h>
 #	include <ctime>
 #	include <sys/time.h>
@@ -953,14 +954,30 @@ int action_mount_vhd(std::vector<std::string> args)
 		passwd* user_info = getpwnam(guestmount_user_arg.getValue().c_str());
 		if (user_info)
 		{
-			if (setgid(user_info->pw_gid))
+			//Set the user's supplementary groups plus kvm, otherwise libguestfs
+			//has no access to /dev/kvm and falls back to slow emulation
+			int ngroups = 64;
+			std::vector<gid_t> groups(ngroups);
+			if (getgrouplist(user_info->pw_name, user_info->pw_gid, groups.data(), &ngroups) == -1)
 			{
-				Server->Log("Error setting uid", LL_ERROR);
+				groups.resize(ngroups);
+				if (getgrouplist(user_info->pw_name, user_info->pw_gid, groups.data(), &ngroups) == -1)
+					ngroups = 0;
 			}
+			groups.resize(ngroups);
+			if (groups.empty())
+				groups.push_back(user_info->pw_gid);
 
-			if (setuid(user_info->pw_uid))
+			group* kvm_group = getgrnam("kvm");
+			if (kvm_group != NULL)
+				groups.push_back(kvm_group->gr_gid);
+
+			if (setgroups(groups.size(), groups.data()) != 0
+				|| setgid(user_info->pw_gid) != 0
+				|| setuid(user_info->pw_uid) != 0)
 			{
-				Server->Log("Error setting uid", LL_ERROR);
+				std::cout << "Error switching to user " << guestmount_user_arg.getValue() << ". Err: " << errno << std::endl;
+				exit(1);
 			}
 		}
 	}
