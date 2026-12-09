@@ -793,7 +793,7 @@ ACTION_IMPL(settings)
 			}
 			else
 			{
-				std::map<int, db_single_result> group_res;
+				std::map<std::pair<int, std::string>, db_single_result> group_res;
 				IQuery *q=db->Prepare("SELECT c.id AS clientid, c.name AS clientname, groupid, cg.name AS groupname FROM "+ clients_tab + " WHERE c.id=?");
 				for(size_t i=0;i<clientid.size();++i)
 				{
@@ -802,10 +802,10 @@ ACTION_IMPL(settings)
 					q->Reset();
 					if (!res.empty())
 					{
-						group_res[watoi(res[0]["groupid"])] = res[0];
+						group_res[std::make_pair(watoi(res[0]["groupid"]), res[0]["clientname"])] = res[0];
 					}
 				}
-				for (std::map<int, db_single_result>::iterator it = group_res.begin();
+				for (std::map<std::pair<int, std::string>, db_single_result>::iterator it = group_res.begin();
 					it != group_res.end(); ++it)
 				{
 					JSON::Object u;
@@ -813,8 +813,8 @@ ACTION_IMPL(settings)
 					int lclientid = watoi(it->second["clientid"]);
 					ServerSettings client_settings(db, lclientid);
 					u.set("id", lclientid);
-					u.set("name", it->second["name"]);
-					u.set("group", it->first);
+					u.set("name", it->second["clientname"]);
+					u.set("group", it->first.first);
 					u.set("groupname", it->second["groupname"]);
 
 					q_has_overwrite->Bind(lclientid);
