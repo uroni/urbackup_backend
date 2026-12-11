@@ -221,6 +221,7 @@ std::string Helper::generateSession(std::string username)
 std::string Helper::getRights(const std::string &domain)
 {
 	if(session==NULL) return "none";
+	if(session->id==SESSION_ID_INVALID) return "none";
 	if(session->id==SESSION_ID_ADMIN) return "all";
 	if(session->id==SESSION_ID_TOKEN_AUTH && ldap_rights.empty()) return "none";
 

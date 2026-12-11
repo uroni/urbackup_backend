@@ -15,8 +15,12 @@ ACTION_IMPL(logout)
     }
 
     std::string ses = session->session;
+    // Also removes the rights of an LDAP user and file access tokens
+    session->mStr.clear();
+    session->id = SESSION_ID_INVALID;
 
     helper.releaseAll();
+    // May fail if the session is still used by another request. It has no rights anymore in any case.
     Server->getSessionMgr()->RemoveSession(ses);
 
     JSON::Object ret;
