@@ -81,6 +81,12 @@
 					</ul>
 					<ul class="nav navbar-nav navbar-right">
 						<li><a href="#" class="switch-www2" onClick="switch_to_www2(); return false;"><span class="glyphicon glyphicon-star" aria-hidden="true"></span> <span id="switch_www2">Try the new interface</span></a></li>
+						<li class="dropdown" id="user_menu" style="display: none">
+							<a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false"><span class="glyphicon glyphicon-user"></span> <span id="user_menu_name"></span> <span class="caret"></span></a>
+							<ul class="dropdown-menu">
+								<li><a href="#" id="logout_link" onClick="logout(); return false;">Logout</a></li>
+							</ul>
+						</li>
 					</ul>
 				</div>
 			</div>

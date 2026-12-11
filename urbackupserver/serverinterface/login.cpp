@@ -104,6 +104,24 @@ void logFailedAuth(const std::string& username, const std::string& remote_ip)
 #endif
 }
 
+namespace
+{
+	void setLoginRights(Helper& helper, JSON::Object& ret)
+	{
+		SUser* session = helper.getSession();
+		if (session != NULL)
+		{
+			ret.set("username", session->mStr["username"]);
+		}
+		ret.set("status", helper.getRights("status") );
+		ret.set("graph", helper.getRights("piegraph"));
+		ret.set("progress", helper.getRights("progress") );
+		ret.set("browse_backups", helper.getRights("browse_backups") );
+		ret.set("settings", helper.getRights("settings") );
+		ret.set("logs", helper.getRights("logs") );
+	}
+}
+
 ACTION_IMPL(login)
 {
 	JSON::Object ret;
@@ -181,12 +199,7 @@ ACTION_IMPL(login)
 				session->mStr["username"]=username;
 				session->id=user_id;
 
-				ret.set("status", helper.getRights("status") );
-				ret.set("graph", helper.getRights("piegraph"));
-				ret.set("progress", helper.getRights("progress") );
-				ret.set("browse_backups", helper.getRights("browse_backups") );
-				ret.set("settings", helper.getRights("settings") );
-				ret.set("logs", helper.getRights("logs") );
+				setLoginRights(helper, ret);
 			}
 			else
 			{
@@ -203,6 +216,21 @@ ACTION_IMPL(login)
 	else
 	{
 		ret.set("lang", helper.getLanguage());
+
+		if (has_session)
+		{
+			// Session of a user that is already logged in (e.g. the web interface was reloaded)
+			SUser* session = helper.getSession();
+			if (session != NULL && session->mStr["login"] == "ok")
+			{
+				ret.set("success", JSON::Value(true));
+				ret.set("session", JSON::Value(ses));
+				setLoginRights(helper, ret);
+				helper.Write(ret.stringify(false));
+				return;
+			}
+		}
+
 		const bool ldap_enabled = helper.ldapEnabled();
 		db_results res=db->Read("SELECT name FROM settings_db.si_users LIMIT 2");
 		if( !res.empty() || ldap_enabled)
