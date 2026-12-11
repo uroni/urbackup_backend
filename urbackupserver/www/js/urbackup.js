@@ -89,11 +89,40 @@ function init_datatables()
 }
 
 
+function getStoredSession()
+{
+	try
+	{
+		return window.sessionStorage && sessionStorage.getItem("urbackup_session") || "";
+	}
+	catch(e)
+	{
+		return "";
+	}
+}
+
+function storeSession(ses)
+{
+	try
+	{
+		if(!window.sessionStorage) return;
+		if(ses)
+			sessionStorage.setItem("urbackup_session", ses);
+		else
+			sessionStorage.removeItem("urbackup_session");
+	}
+	catch(e)
+	{
+	}
+}
+
 function startup()
 {
 	clearTimeout(g.refresh_timeout);
 	g.refresh_timeout=-1;
-	g.session="";
+	//Resume the session of this tab if the page was reloaded
+	g.session=getStoredSession();
+	showUserMenu(null);
 	I('main_nav').innerHTML="";
 	I('nav_pos').innerHTML="";
 	
@@ -265,6 +294,7 @@ function try_anonymous_login(data)
 	if(trans("about") && I("about_link"))
 	{
 		I("about_link").innerHTML = trans("about");
+		I("logout_link").innerHTML = trans("logout");
 	}
 	
 	var params;
@@ -283,11 +313,20 @@ function try_anonymous_login(data)
 		if(data.success)
 		{
 			g.session=data.session;
+			storeSession(g.session);
+			if(data.status)
+			{
+				setAllowedNavItems(data);
+				showUserMenu(data.username);
+			}
 			build_main_nav();
 			show_status1();
 		}
 		else
 		{
+			g.session="";
+			storeSession("");
+			
 			if(data.ldap_enabled)
 			{
 				g.ldap_enabled=true;
@@ -4943,6 +4982,38 @@ function login3(data)
 	if(data.session)
 		g.session=data.session;
 	
+	storeSession(g.session);
+	setAllowedNavItems(data);
+	showUserMenu(data.username);
+	
+	build_main_nav();
+	show_status1();
+}
+function showUserMenu(username)
+{
+	if(username==null)
+	{
+		I('user_menu').style.display="none";
+		return;
+	}
+	I('user_menu_name').textContent=username;
+	I('user_menu').style.display="block";
+}
+function logout()
+{
+	if(!startLoading()) return;
+	
+	new getJSON("logout", "", logout2);
+}
+function logout2(data)
+{
+	stopLoading();
+	g.session="";
+	storeSession("");
+	startup();
+}
+function setAllowedNavItems(data)
+{
 	g.allowed_nav_items = [];
 	if(data.status!="none")
 	{
@@ -4968,9 +5039,6 @@ function login3(data)
 	{
 		g.allowed_nav_items.push(1);
 	}
-	
-	build_main_nav();
-	show_status1();
 }
 g.session_timeout_cb = function ()
 {
@@ -4981,6 +5049,7 @@ g.session_timeout_cb = function ()
 	I('main_nav').innerHTML="";
 	I('nav_pos').innerHTML="";
 	g.session="";
+	storeSession("");
 	startup();
 }
 function deleteUser(uid)
