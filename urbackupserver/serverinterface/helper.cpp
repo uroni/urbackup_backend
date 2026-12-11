@@ -642,19 +642,28 @@ void Helper::rateLimitTimeout()
 }
 
 bool Helper::ldapLogin( const std::string &username, const std::string &password,
-	std::string* ret_errmsg, std::string* rights, bool dry_login)
+	std::string* ret_errmsg, std::string* rights, bool dry_login, const SLDAPSettings* test_settings)
 {
 	if(url_fak==NULL)
 	{
 		return false;
 	}
 
-	ServerSettings settings(getDatabase());
-	SLDAPSettings ldap_settings = settings.getLDAPSettings();
-
-	if (!ldap_settings.login_enabled)
+	SLDAPSettings ldap_settings;
+	if (test_settings != NULL)
 	{
-		return false;
+		// Settings that are tested before they are saved (and LDAP login is enabled)
+		ldap_settings = *test_settings;
+	}
+	else
+	{
+		ServerSettings settings(getDatabase());
+		ldap_settings = settings.getLDAPSettings();
+
+		if (!ldap_settings.login_enabled)
+		{
+			return false;
+		}
 	}
 
 	std::string sanitized_username = username;

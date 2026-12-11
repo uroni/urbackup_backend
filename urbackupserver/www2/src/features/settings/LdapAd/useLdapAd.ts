@@ -4,7 +4,10 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 
-import type { LdapSettingsVals } from "../../../api/urbackupserver";
+import type {
+  LdapSettingsVals,
+  LdapTestResult,
+} from "../../../api/urbackupserver";
 import { urbackupServer } from "../../../App";
 import {
   addMessage,
@@ -31,6 +34,19 @@ export function useLdapAd() {
         queryKey: QUERY_KEY,
       });
     },
+  });
+
+  const testMutation = useMutation({
+    mutationFn: ({
+      settings,
+      testusername,
+      testpassword,
+    }: {
+      settings: LdapSettingsVals;
+      testusername: string;
+      testpassword: string;
+    }) =>
+      urbackupServer.testLdapSettings(settings, testusername, testpassword),
   });
 
   const handleSuccess = (text: string, title?: string) => {
@@ -61,8 +77,24 @@ export function useLdapAd() {
     );
   };
 
+  const testLogin = (
+    settings: LdapSettingsVals,
+    testusername: string,
+    testpassword: string,
+    mutationOptions: {
+      onError: (e: Error) => void;
+      onSuccess: (data: LdapTestResult) => void;
+    },
+  ) => {
+    testMutation.mutate(
+      { settings, testusername, testpassword },
+      mutationOptions,
+    );
+  };
+
   return {
     settings,
     handleSubmit,
+    testLogin,
   };
 }
