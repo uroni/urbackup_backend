@@ -3887,25 +3887,6 @@ function show_settings2(data)
 		{
 			data.settings.ldap_login_enabled = getCheckboxValue(data.settings.ldap_login_enabled);
 			
-			if(data.ldap_test)
-			{	
-				data.settings.test_login=true;
-				if(data.ldap_test=="ok")
-				{
-					data.settings.test_login_ok=true;
-					data.settings.ldap_rights = data.ldap_rights;
-				}
-				else
-				{
-					data.settings.test_login_ok=false;
-					data.settings.ldap_err = data.ldap_test;
-				}				
-			}
-			else
-			{
-				data.settings.test_login=false;
-			}
-			
 			ndata+=dustRender("settings_ldap", data.settings);
 			
 			if(data.saved_ok)
@@ -4434,9 +4415,7 @@ g.ldap_settings_list=[
 "ldap_group_key_name",
 "ldap_class_key_name",
 "ldap_group_rights_map",
-"ldap_class_rights_map",
-"testusername",
-"testpassword"
+"ldap_class_rights_map"
 ];
 g.mergable_settings_list=[
 "virtual_clients",
@@ -4574,6 +4553,29 @@ function saveLdapSettings()
 		pars+=getPar(g.ldap_settings_list[i]);
 	}
 	new getJSON("settings", "sa=ldap_save"+pars, show_settings2);
+}
+function testLdapSettings()
+{
+	if(!startLoading()) return;
+	var pars="";
+	for(var i=0;i<g.ldap_settings_list.length;++i)
+	{
+		pars+=getPar(g.ldap_settings_list[i]);
+	}
+	pars+=getPar("testusername");
+	pars+=getPar("testpassword");
+	// Tests the settings of the form without saving them
+	new getJSON("settings", "sa=ldap_test"+pars, testLdapSettings2);
+}
+function testLdapSettings2(data)
+{
+	stopLoading();
+	if(!I('ldap_test_ok')) return;
+	var ok = data.ldap_test=="ok";
+	I('ldap_test_ok').style.display = ok ? "block" : "none";
+	I('ldap_test_failed').style.display = ok ? "none" : "block";
+	I('ldap_test_rights').textContent = ok ? (data.ldap_rights || "") : "";
+	I('ldap_test_err').textContent = ok ? "" : (data.ldap_test || "unknown");
 }
 function getInternetSettings()
 {	
