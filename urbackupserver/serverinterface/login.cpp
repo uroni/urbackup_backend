@@ -222,7 +222,8 @@ ACTION_IMPL(login)
 			SUser* session = helper.getSession();
 			if (session != NULL)
 			{
-				session->mStr["login"].clear();
+				// Also removes the rights of an LDAP user and file access tokens
+				session->mStr.clear();
 				session->id = SESSION_ID_INVALID;
 			}
 			helper.releaseAll();
