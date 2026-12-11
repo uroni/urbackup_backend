@@ -1389,8 +1389,8 @@ std::map<std::string, std::string> ServerSettings::parseLdapMap( const std::stri
 	Tokenize(data, mappings, "/");
 	for(size_t i=0;i<mappings.size();++i)
 	{
-		std::string source = getuntil("==>", data);
-		std::string target = getafter("==>", data);
+		std::string source = getuntil("==>", mappings[i]);
+		std::string target = getafter("==>", mappings[i]);
 		ret[source] = target;
 	}
 	return ret;
