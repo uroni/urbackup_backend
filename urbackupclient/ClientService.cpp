@@ -1093,7 +1093,7 @@ void ClientConnector::ReceivePacketsInt()
 
 				if (!secret_session_key.empty())
 				{	
-					Server->Log("Encrypting with key " + base64_encode_dash(secret_session_key + server_keyadd + client_keyadd) + " (client)");
+					Server->Log("Encrypting connection (client)", LL_DEBUG);
 					InternetServicePipe2* isp = new InternetServicePipe2(pipe, secret_session_key + server_keyadd + client_keyadd);
 					isp->destroyBackendPipeOnDelete(true);
 					pipe = isp;

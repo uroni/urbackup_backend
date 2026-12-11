@@ -2960,7 +2960,7 @@ IPipe *ClientMain::getClientCommandConnection(ServerSettings* server_settings, i
 					Server->destroy(ret);
 					return NULL;
 				}
-				Server->Log("Encrypting with key " + base64_encode_dash(secret_session_key + server_keyadd + client_keyadd) + " (server)");
+				Server->Log("Encrypting connection (server)", LL_DEBUG);
 				InternetServicePipe2* isc = new InternetServicePipe2(ret, secret_session_key + server_keyadd + client_keyadd);
 				isc->destroyBackendPipeOnDelete(true);
 				ret = isc;
