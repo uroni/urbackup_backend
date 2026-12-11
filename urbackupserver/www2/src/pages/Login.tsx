@@ -147,8 +147,12 @@ const Login = () => {
       return;
     }
 
+    // "user" is null while a user has to log in, so it does not say whether
+    // LDAP login is enabled. Ask the server.
+    const { ldap_enabled } = await urbackupServer.anonymousLogin();
+
     login.mutate(
-      { username, password, ldapLogin: user?.ldap_enabled ?? false },
+      { username, password, ldapLogin: ldap_enabled ?? false },
       {
         onError: (error) => {
           resetFormValidationMessages();
