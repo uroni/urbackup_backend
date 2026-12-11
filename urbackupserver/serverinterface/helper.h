@@ -11,6 +11,8 @@
 #include <map>
 #include <set>
 
+struct SLDAPSettings;
+
 const int SESSION_ID_ADMIN = 0;
 const int SESSION_ID_INVALID = -1;
 const int SESSION_ID_TOKEN_AUTH = -2;
@@ -42,7 +44,8 @@ public:
 
 	bool checkPassword(const std::string &username, const std::string &password, int *user_id, bool plainpw);
 	bool ldapLogin(const std::string &username, const std::string &password,
-		std::string* ret_errmsg=NULL, std::string* rights=NULL, bool dry_login=false);
+		std::string* ret_errmsg=NULL, std::string* rights=NULL, bool dry_login=false,
+		const SLDAPSettings* test_settings=NULL);
 
 	std::vector<int> clientRights(const std::string& right_name, bool& all_client_rights);
 

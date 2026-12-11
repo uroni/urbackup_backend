@@ -1261,6 +1261,38 @@ ACTION_IMPL(settings)
 				ret.set("ldap_test", "Login via LDAP not enabled");
 			}
 		}
+		if(sa=="ldap_test" && helper.getRights("ldap_settings")=="all")
+		{
+			// Test a login with the LDAP settings of the request, without saving them
+			SLDAPSettings ldap_settings;
+			ldap_settings.login_enabled = true;
+			ldap_settings.server_name = UnescapeSQLString(POST["ldap_server_name"]);
+			ldap_settings.server_port = watoi(POST["ldap_server_port"]);
+			ldap_settings.username_prefix = UnescapeSQLString(POST["ldap_username_prefix"]);
+			ldap_settings.username_suffix = UnescapeSQLString(POST["ldap_username_suffix"]);
+			ldap_settings.group_class_query = UnescapeSQLString(POST["ldap_group_class_query"]);
+			ldap_settings.group_key_name = UnescapeSQLString(POST["ldap_group_key_name"]);
+			ldap_settings.class_key_name = UnescapeSQLString(POST["ldap_class_key_name"]);
+			ldap_settings.group_rights_map = ServerSettings::parseLdapMap(UnescapeSQLString(POST["ldap_group_rights_map"]));
+			ldap_settings.class_rights_map = ServerSettings::parseLdapMap(UnescapeSQLString(POST["ldap_class_rights_map"]));
+
+			std::string errmsg;
+			std::string rights;
+			if(!helper.ldapLogin(POST["testusername"], POST["testpassword"], &errmsg, &rights, true, &ldap_settings))
+			{
+				if(errmsg.empty())
+				{
+					errmsg="unknown";
+				}
+				ret.set("ldap_test", errmsg);
+			}
+			else
+			{
+				ret.set("ldap_test", "ok");
+				ret.set("ldap_rights", rights);
+			}
+			ret.set("sa", sa);
+		}
 		if( sa=="ldap" && helper.getRights("ldap_settings")=="all")
 		{
 			JSON::Object obj;

@@ -586,6 +586,11 @@ export interface LdapSettings {
   settings: LdapSettingsVals; // Settings
 }
 
+export interface LdapTestResult {
+  ldap_test?: string; // "ok" or the error message of the test login
+  ldap_rights?: string; // Rights the test user gets
+}
+
 export interface UserRight {
   domain: string; // Domain of the user right
   right: string; // Right of the user. E.g. "all" or a list of client ids separated by commas
@@ -1152,6 +1157,16 @@ class UrBackupServer {
     const resp = await this.fetchData(params, "settings");
     const ret = resp as LdapSettings;
     return ret;
+  }
+
+  // Test a login with the given LDAP settings without saving them
+  testLdapSettings = async (settings: LdapSettingsVals, testusername: string, testpassword: string) => {
+    const params: Record<string, string> = { "sa": "ldap_test", "testusername": testusername, "testpassword": testpassword };
+    for (const [key, value] of Object.entries(settings)) {
+      params[key] = value.toString();
+    }
+    const resp = await this.fetchData(params, "settings");
+    return resp as LdapTestResult;
   }
 
   getUserList = async () => {

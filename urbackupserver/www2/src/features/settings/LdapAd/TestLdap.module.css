@@ -1,0 +1,6 @@
+.test-login {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: var(--gutter);
+}

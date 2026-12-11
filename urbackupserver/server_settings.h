@@ -257,6 +257,8 @@ public:
 
 	SLDAPSettings getLDAPSettings();
 
+	static std::map<std::string, std::string> parseLdapMap(const std::string& data);
+
 	std::string ldapMapToString(const std::map<std::string, std::string>& ldap_map);
 
 	static void createSettingsReaders(IDatabase* db, int clientid, std::auto_ptr<ISettingsReader>& settings_default,
@@ -312,7 +314,6 @@ private:
 	void readFloatClientSetting(IQuery* q_get_client_setting, const std::string& name, float* output, bool allow_client_value = true);
 
 	void updateInternal(bool* was_updated);
-	std::map<std::string, std::string> parseLdapMap(const std::string& data);
 
 	SSettings* local_settings;
 #ifndef NDEBUG
