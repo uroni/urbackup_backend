@@ -36,12 +36,7 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <spawn.h>
-
-struct POFILE
-{
-	FILE* fp;
-	pid_t pid;
-};
+#include "os_functions.h" // POFILE
 
 static POFILE* __popen_fail(int fds[2]) {
   close(fds[0]);
