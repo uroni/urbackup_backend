@@ -164,7 +164,9 @@ namespace
 		else
 		{
 			//No /proc (e.g. macOS, FreeBSD)
-			int max_fd = getdtablesize();
+			long max_fd = sysconf(_SC_OPEN_MAX);
+			if (max_fd <= 0 || max_fd > 65536)
+				max_fd = 1024;
 			for (int fd = 0; fd < max_fd; ++fd)
 			{
 				set_cloexec_if_same_file(fd, file_stat);
