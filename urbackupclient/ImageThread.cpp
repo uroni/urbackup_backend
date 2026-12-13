@@ -499,6 +499,8 @@ void ImageThread::removeShadowCopyThread(int save_id)
 		data.addString(server_token);
 		data.addUChar(1);
 		data.addInt(save_id);
+		data.addString(image_inf->clientsubname);
+		data.addInt(0);
 
 		IndexThread::getMsgPipe()->Write(data.getDataPtr(), data.getDataSize());
 
