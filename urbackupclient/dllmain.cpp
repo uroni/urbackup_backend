@@ -74,7 +74,7 @@ extern IServer* Server;
 #endif
 #include "InternetClient.h"
 #include <stdlib.h>
-#include "file_permissions.h"
+#include "../urbackupcommon/file_permissions.h"
 
 #include "../urbackupcommon/chunk_hasher.h"
 #include "../urbackupcommon/WalCheckpointThread.h"

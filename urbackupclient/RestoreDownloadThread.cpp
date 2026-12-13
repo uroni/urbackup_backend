@@ -19,7 +19,7 @@
 #include "RestoreDownloadThread.h"
 #include "../urbackupcommon/file_metadata.h"
 #include "../urbackupcommon/os_functions.h"
-#include "file_permissions.h"
+#include "../urbackupcommon/file_permissions.h"
 #include "RestoreFiles.h"
 
 

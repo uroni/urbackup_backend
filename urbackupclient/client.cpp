@@ -37,7 +37,7 @@
 #include <algorithm>
 #include <fstream>
 #include <stdlib.h>
-#include "file_permissions.h"
+#include "../urbackupcommon/file_permissions.h"
 #include <memory>
 #include <assert.h>
 #include "../urbackupcommon/chunk_hasher.h"

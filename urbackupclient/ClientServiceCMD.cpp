@@ -30,7 +30,7 @@
 #include "../stringtools.h"
 #include "../urbackupcommon/json.h"
 #include "../cryptoplugin/ICryptoFactory.h"
-#include "file_permissions.h"
+#include "../urbackupcommon/file_permissions.h"
 #ifdef _WIN32
 #include "win_sysvol.h"
 #include "win_ver.h"

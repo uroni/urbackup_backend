@@ -28,18 +28,14 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <errno.h>
 #endif
 
 #ifdef _WIN32
 
-const TCHAR * szSD = TEXT("D:")       // Discretionary ACL
-        //TEXT("(D;OICI;GA;;;WD)")     // Deny access to 
-                                     // built-in guests
-        TEXT("(A;OICI;GA;;;SY)") // Deny access to 
-                                     // to authenticated 
-                                     // users
-        TEXT("(A;OICI;GA;;;BA)");    // Allow full control 
-                                     // to administrators
+const TCHAR * szSD = TEXT("D:P")      // Protected DACL (no inherited ACEs)
+        TEXT("(A;OICI;GA;;;SY)")     // Allow full control to SYSTEM
+        TEXT("(A;OICI;GA;;;BA)");    // Allow full control to administrators
 
 bool change_file_permissions_admin_only(const std::string& filename)
 {
@@ -135,26 +131,46 @@ bool write_file_only_admin(const std::string& data, const std::string& fn)
 	 }
 
 	 HANDLE file = CreateFileW(Server->ConvertToWchar(fn).c_str(),
-		 GENERIC_READ | GENERIC_WRITE, 0, &sa, CREATE_ALWAYS, 0, NULL);
+		 GENERIC_READ | GENERIC_WRITE | WRITE_DAC, 0, &sa, CREATE_ALWAYS, 0, NULL);
 
 	 if(file==INVALID_HANDLE_VALUE)
 	 {
-		 Server->Log("Error creating pw file", LL_ERROR);
+		 Server->Log("Error creating admin only file " + fn + ". rc: " + convert((int)GetLastError()), LL_ERROR);
 		 LocalFree(sa.lpSecurityDescriptor);
 		 return false;
 	 }
 
-	 DWORD written=0;
-	 while(written<data.size())
+	 if (GetLastError() == ERROR_ALREADY_EXISTS)
 	 {
-		b = WriteFile(file, data.data()+written, static_cast<DWORD>(data.size())-written, &written, NULL);
+		 //Security attributes are ignored if the file already exists
+		 BOOL dacl_present = FALSE;
+		 BOOL dacl_defaulted = FALSE;
+		 PACL dacl = NULL;
+		 if (!GetSecurityDescriptorDacl(sa.lpSecurityDescriptor, &dacl_present, &dacl, &dacl_defaulted)
+			 || !dacl_present
+			 || SetSecurityInfo(file, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+				 NULL, NULL, dacl, NULL) != ERROR_SUCCESS)
+		 {
+			 Server->Log("Error setting security information of admin only file " + fn, LL_ERROR);
+			 CloseHandle(file);
+			 LocalFree(sa.lpSecurityDescriptor);
+			 return false;
+		 }
+	 }
+
+	 size_t total_written = 0;
+	 while(total_written<data.size())
+	 {
+		DWORD written = 0;
+		b = WriteFile(file, data.data()+total_written, static_cast<DWORD>(data.size()-total_written), &written, NULL);
 		if(!b)
 		{
-			Server->Log("Error writing to pw file", LL_ERROR);
+			Server->Log("Error writing to admin only file " + fn, LL_ERROR);
 			CloseHandle(file);
 			LocalFree(sa.lpSecurityDescriptor);
 			return false;
 		}
+		total_written += written;
 	 }
 
 	 CloseHandle(file);
@@ -171,7 +187,7 @@ bool write_file_only_admin(const std::string& data, const std::string& fn)
 #ifdef O_CLOEXEC
 	flags |= O_CLOEXEC;
 #endif
-	int fd = open(fn.c_str(), flags, S_IRWXU);
+	int fd = open(fn.c_str(), flags, S_IRUSR | S_IWUSR);
 #ifndef O_CLOEXEC
 	if(fd!=-1)
 	{
@@ -181,17 +197,30 @@ bool write_file_only_admin(const std::string& data, const std::string& fn)
 
 	if(fd==-1)
 	{
-		Server->Log("Error opening admin only file", LL_ERROR);
+		Server->Log("Error opening admin only file " + fn + ". Errno: " + convert(errno), LL_ERROR);
 		return false;
 	}
 
-	ssize_t rc = write(fd, data.data(), data.size());
-
-	if(rc<data.size())
+	//Mode passed to open() only applies if the file is newly created
+	if (fchmod(fd, S_IRUSR | S_IWUSR) != 0)
 	{
-		Server->Log("Error writing to admin only file", LL_ERROR);
-		close(fd);
-		return false;
+		Server->Log("Error setting permissions of admin only file " + fn + ". Errno: " + convert(errno), LL_ERROR);
+	}
+
+	size_t total_written = 0;
+	while (total_written < data.size())
+	{
+		ssize_t rc = write(fd, data.data() + total_written, data.size() - total_written);
+		if (rc < 0 && errno == EINTR)
+			continue;
+
+		if (rc <= 0)
+		{
+			Server->Log("Error writing to admin only file " + fn + ". Errno: " + convert(errno), LL_ERROR);
+			close(fd);
+			return false;
+		}
+		total_written += static_cast<size_t>(rc);
 	}
 	
 	close(fd);

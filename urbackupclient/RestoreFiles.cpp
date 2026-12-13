@@ -32,7 +32,7 @@
 #include "../urbackupcommon/chunk_hasher.h"
 #include "database.h"
 #include "FileMetadataDownloadThread.h"
-#include "file_permissions.h"
+#include "../urbackupcommon/file_permissions.h"
 #include <assert.h>
 #include "../common/data.h"
 #include "tokens.h"

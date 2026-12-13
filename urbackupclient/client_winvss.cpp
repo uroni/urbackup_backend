@@ -20,7 +20,7 @@
 #include "../Interface/Server.h"
 #include "../Interface/File.h"
 #include "../Interface/SettingsReader.h"
-#include "file_permissions.h"
+#include "../urbackupcommon/file_permissions.h"
 #include "DirectoryWatcherThread.h"
 #include "../urbackupcommon/json.h"
 #include "ClientService.h"

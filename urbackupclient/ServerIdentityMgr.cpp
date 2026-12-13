@@ -21,7 +21,7 @@
 #include "../stringtools.h"
 #include <algorithm>
 #include <memory>
-#include "file_permissions.h"
+#include "../urbackupcommon/file_permissions.h"
 #include "../urbackupcommon/os_functions.h"
 #include "../cryptoplugin/ICryptoFactory.h"
 

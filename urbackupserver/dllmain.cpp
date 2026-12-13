@@ -102,6 +102,7 @@ SStartupStatus startup_status;
 #include "../urbackupcommon/chunk_hasher.h"
 #include "LogReport.h"
 #include "WebSocketConnector.h"
+#include "../urbackupcommon/file_permissions.h"
 #include "serverinterface/settings.h"
 
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
@@ -565,7 +566,7 @@ DLLEXPORT void LoadActions(IServer* pServer)
 	{
 		Server->Log("Generating Server identity...", LL_INFO);
 		std::string ident="#I"+ServerSettings::generateRandomAuthKey(20)+"#";
-		writestring(ident, "urbackup/server_ident.key");
+		write_file_only_admin(ident, "urbackup/server_ident.key");
 		server_identity=ident;
 	}
 
@@ -583,6 +584,7 @@ DLLEXPORT void LoadActions(IServer* pServer)
 	if(!FileExists("urbackup/server_ident_ecdsa409k1.pub") && crypto_fak!=NULL)
 	{
 		Server->Log("Generating Server private/public ECDSA key...", LL_INFO);
+		write_file_only_admin(std::string(), "urbackup/server_ident_ecdsa409k1.priv");
 		crypto_fak->generatePrivatePublicKeyPair("urbackup/server_ident_ecdsa409k1");
 	}
 
@@ -600,14 +602,25 @@ DLLEXPORT void LoadActions(IServer* pServer)
 	if(!FileExists("urbackup/server_ident.pub") && crypto_fak!=NULL)
 	{
 		Server->Log("Generating Server private/public DSA key...", LL_INFO);
+		write_file_only_admin(std::string(), "urbackup/server_ident.priv");
 		crypto_fak->generatePrivatePublicKeyPairDSA("urbackup/server_ident");
 	}
 	if((server_token=getFile("urbackup/server_token.key")).size()<5)
 	{
 		Server->Log("Generating Server token...", LL_INFO);
 		std::string token=ServerSettings::generateRandomAuthKey(20);
-		writestring(token, "urbackup/server_token.key");
+		write_file_only_admin(token, "urbackup/server_token.key");
 		server_token=token;
+	}
+
+	const char* private_files[] = { "urbackup/server_ident.key", "urbackup/server_ident_ecdsa409k1.priv",
+		"urbackup/server_ident.priv", "urbackup/server_token.key" };
+	for (size_t i = 0; i < sizeof(private_files) / sizeof(private_files[0]); ++i)
+	{
+		if (FileExists(private_files[i]))
+		{
+			change_file_permissions_admin_only(private_files[i]);
+		}
 	}
 
 	init_server_pubkey();

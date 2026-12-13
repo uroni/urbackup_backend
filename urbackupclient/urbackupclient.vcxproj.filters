@@ -96,7 +96,7 @@
     <ClCompile Include="..\urbackupcommon\json.cpp">
       <Filter>Quelldateien</Filter>
     </ClCompile>
-    <ClCompile Include="file_permissions.cpp">
+    <ClCompile Include="..\urbackupcommon\file_permissions.cpp">
       <Filter>Quelldateien</Filter>
     </ClCompile>
     <ClCompile Include="win_all_volumes.cpp">
@@ -266,7 +266,7 @@
     <ClInclude Include="win_ver.h">
       <Filter>Headerdateien</Filter>
     </ClInclude>
-    <ClInclude Include="file_permissions.h">
+    <ClInclude Include="..\urbackupcommon\file_permissions.h">
       <Filter>Headerdateien</Filter>
     </ClInclude>
     <ClInclude Include="win_all_volumes.h">

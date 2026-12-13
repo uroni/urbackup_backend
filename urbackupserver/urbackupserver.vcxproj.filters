@@ -48,6 +48,9 @@
     <ClCompile Include="dllmain.cpp">
       <Filter>Quelldateien</Filter>
     </ClCompile>
+    <ClCompile Include="..\urbackupcommon\file_permissions.cpp">
+      <Filter>Quelldateien</Filter>
+    </ClCompile>
     <ClCompile Include="server.cpp">
       <Filter>Quelldateien</Filter>
     </ClCompile>
