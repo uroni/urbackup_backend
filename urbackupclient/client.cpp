@@ -7609,6 +7609,9 @@ bool IndexThread::finishCbt(std::string volume, int shadow_id, std::string snap_
 	{
 		Server->deleteFile("urbackup/hdat_file_" + conv_filename(fs_dev) + ".dat");
 		Server->deleteFile("urbackup/hdat_img_" + conv_filename(fs_dev) + ".dat");
+		// An era from before the reset would not match the new dm-era device
+		Server->deleteFile("urbackup/hdat_file_" + conv_filename(fs_dev) + ".dat.era");
+		Server->deleteFile("urbackup/hdat_img_" + conv_filename(fs_dev) + ".dat.era");
 	}
 
 	std::auto_ptr<IFsFile> hdat_file(Server->openFile("urbackup/hdat_file_" + conv_filename(fs_dev) + ".dat", MODE_RW_CREATE_DELETE));
@@ -7653,15 +7656,23 @@ bool IndexThread::finishCbt(std::string volume, int shadow_id, std::string snap_
 
 		if (cbt_type == CbtType_Era)
 		{
+			// orig_dev is the snapshot device. The era is in the status of the dm-era device:
+			// "<start> <length> era <metadata block size> <used>/<total> <current era> <held root>"
+			std::string era_dev = fs_dev + "-a31725acca86421d-clone";
 			std::string era_status;
-			if (os_popen("dmsetup status \"" + orig_dev + "\"", era_status)==0)
+			if (os_popen("dmsetup status \"" + era_dev + "\" 2>&1", era_status)==0)
 			{
 				std::vector<std::string> toks;
-				Tokenize(era_status, toks, " ");
-				if (toks.size() > 1)
+				Tokenize(trim(era_status), toks, " ");
+				if (toks.size() > 5 && toks[2] == "era")
 				{
-					current_era = watoi64(toks[2]);
+					current_era = watoi64(toks[5]);
 				}
+			}
+
+			if (current_era <= 0)
+			{
+				VSSLog("Could not get current era of dm-era device " + era_dev + " (" + trim(era_status) + "). Next backup will read all used blocks.", LL_WARNING);
 			}
 		}
 
@@ -7946,16 +7957,47 @@ bool IndexThread::finishCbtDatto(IFile* volfile, IFsFile* hdat_file, IFsFile* hd
 }
 #endif
 
+namespace
+{
+	std::string getBootId()
+	{
+		// /proc files report size 0, so getFile() (which reads st_size bytes) would return ""
+		return trim(getStreamFile("/proc/sys/kernel/random/boot_id"));
+	}
+
+	// The .era file contains "<era> <boot id>". dm-era devices do not survive a reboot and eras of
+	// a new device start at 1 again, so an era stored during a different boot (or without boot id)
+	// must not be used. Returns 0 then, which makes every block count as changed.
+	int64 readHdatEra(const std::string& era_fn, const std::string& boot_id)
+	{
+		std::vector<std::string> toks;
+		Tokenize(trim(getFile(era_fn)), toks, " ");
+		if (toks.size() < 2
+			|| boot_id.empty()
+			|| toks[1] != boot_id)
+		{
+			return 0;
+		}
+		return watoi64(toks[0]);
+	}
+}
+
 bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::string volume, int shadow_id,
 	std::string snap_volume, bool for_image_backup, std::string cbt_file,
 	int64& hdat_file_era, int64& hdat_img_era)
 {
+	std::string boot_id = getBootId();
 	hdat_file_era = -1;
 	if(hdat_file!=NULL)
-		hdat_file_era = watoi64(trim(getFile(hdat_file->getFilename() + ".era")));
+		hdat_file_era = readHdatEra(hdat_file->getFilename() + ".era", boot_id);
 	hdat_img_era = -1;
 	if(hdat_img!=NULL)
-		hdat_img_era = watoi64(trim(getFile(hdat_img->getFilename() + ".era")));
+		hdat_img_era = readHdatEra(hdat_img->getFilename() + ".era", boot_id);
+
+	if (hdat_img_era == 0 || hdat_file_era == 0)
+	{
+		VSSLog("No dm-era change data from this boot for volume " + volume + ". Treating all blocks as changed.", LL_INFO);
+	}
 
 	std::string dev_file = getMountDevice(volume);
 
@@ -7975,6 +8017,22 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 			return false;
 		}
 	}
+
+	// Drop the metadata snapshot on every error return below. A snapshot that stays held makes
+	// every later take_metadata_snap fail and keeps copied metadata blocks allocated.
+	struct DropEraMetadataSnap
+	{
+		std::string dev;
+		~DropEraMetadataSnap()
+		{
+			if (!dev.empty())
+			{
+				std::string drop_out;
+				os_popen("dmsetup message \"" + dev + "\" 0 drop_metadata_snap 2>&1", drop_out);
+			}
+		}
+	} drop_era_metadata_snap;
+	drop_era_metadata_snap.dev = dev_file;
 
 	if (hdat_img != NULL)
 	{
@@ -8260,6 +8318,7 @@ bool IndexThread::finishCbtEra(IFsFile* hdat_file, IFsFile* hdat_img, std::strin
 		return false;
 	}
 		
+	drop_era_metadata_snap.dev.clear();
 	std::string era_err;
 	if (os_popen("dmsetup message \"" + dev_file + "\" 0 drop_metadata_snap 2>&1", era_err) != 0)
 	{
@@ -8288,7 +8347,8 @@ bool IndexThread::finishCbtEra2(IFsFile* hdat, int64 hdat_era)
 			return false;
 		}
 
-		if (hdat_file_era_new->Write(convert(hdat_era)) != convert(hdat_era).size())
+		std::string era_data = convert(hdat_era) + " " + getBootId();
+		if (hdat_file_era_new->Write(era_data) != era_data.size())
 		{
 			VSSLog("Error writing to " + hdat->getFilename() + ".era.new", LL_ERROR);
 			return false;
@@ -9038,7 +9098,8 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 	std::string snapshot_target;
 	std::string cbt_info;
 	std::string cbt_file;
-	
+	bool cbt_reset = false;
+
 	std::vector<FLockFile> flock_files;
 	for(size_t i=0;i<lines.size();++i)
 	{
@@ -9047,6 +9108,15 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 		if(next(line, 0, "CBT="))
 		{
 			cbt_info = line.substr(4);
+			// dm_create_snapshot_common prints "CBT=...&reset=1" when it creates a new dm-era device,
+			// and urbackupclient_dmsnaptool may print another "CBT=" line after it. The reset
+			// must not get lost, or the hash data from before the new era device would be used.
+			str_map line_cbt_params;
+			ParseParamStrHttp(cbt_info, &line_cbt_params);
+			if (line_cbt_params["reset"] == "1")
+			{
+				cbt_reset = true;
+			}
 		}
 		else if(next(line, 0, "CBT_FILE="))
 		{
@@ -9187,7 +9257,7 @@ bool IndexThread::start_shadowcopy_lin( SCDirs * dir, std::string &wpath, bool f
 			dir->ref->cbt_file = cbt_file;
 		}
 
-		if (cbt_params["reset"] == "1")
+		if (cbt_params["reset"] == "1" || cbt_reset)
 		{
 			VSSLog("Resetting CBT information", LL_INFO);
 			dir->ref->cbt = true;

@@ -127,7 +127,8 @@ bool do_reload_dm_dev(uint64_t start, uint64_t size, const std::string& ttype, c
 bool do_message(const std::string& dev, const std::string& msg)
 {
     struct dm_task* dmt;
-    if (!(dmt = dm_task_create(DM_DEVICE_RELOAD)))
+    // Target messages ("dmsetup message") are DM_DEVICE_TARGET_MSG; DM_DEVICE_RELOAD fails with EINVAL
+    if (!(dmt = dm_task_create(DM_DEVICE_TARGET_MSG)))
         return false;
 
     if (!dm_task_set_name(dmt, strip_mapper(dev).c_str()))
@@ -190,7 +191,10 @@ bool has_snapshot_origin(const std::string& dev, bool& ret, uint64_t& start, uin
     return true;
 }
 
-bool get_era(const std::string& dev, int64_t& era)
+// Parses the dm-era status line "<metadata block size> <used>/<total> <current era> <held root>".
+// Returns true only if the era could be parsed. meta_free (optional) receives the number of
+// free metadata blocks.
+bool get_era(const std::string& dev, int64_t& era, int64_t* meta_free = NULL)
 {
     struct dm_task* dmt;
     if (!(dmt = dm_task_create(DM_DEVICE_STATUS)))
@@ -237,6 +241,25 @@ bool get_era(const std::string& dev, int64_t& era)
                 {
                     std::cerr << "Unable to convert era to number" << std::endl;
                 }
+                else
+                {
+                    ret = true;
+                }
+
+                if (ret && meta_free != NULL)
+                {
+                    std::vector<std::string> used_total;
+                    Tokenize(toks[1], used_total, "/");
+                    if (used_total.size() == 2)
+                    {
+                        *meta_free = watoi64(used_total[1]) - watoi64(used_total[0]);
+                    }
+                    else
+                    {
+                        std::cerr << "Unable to parse era metadata usage \"" << toks[1] << "\"" << std::endl;
+                        ret = false;
+                    }
+                }
             }
         }
 
@@ -245,6 +268,19 @@ bool get_era(const std::string& dev, int64_t& era)
     dm_task_destroy(dmt);
 
     return ret;
+}
+
+// Free dm-era metadata blocks (4KiB) needed before checkpointing. With 512KiB era blocks
+// (dm_create_snapshot_common uses 1024 sectors), a 4KiB era array leaf holds 1018 entries and a
+// writeset leaf holds 32576 bits. While the client holds a metadata snapshot, digesting the
+// previous writeset can copy every era array leaf, and up to three extra writesets can be alive.
+int64_t era_min_free_metadata_blocks(uint64_t dev_size)
+{
+    int64_t nr_blocks = (dev_size + 1023) / 1024;
+    int64_t era_leaves = nr_blocks / 1018 + 1;
+    int64_t era_nodes = era_leaves / 100 + 2;
+    int64_t writeset_blocks = nr_blocks / 32576 + 3;
+    return era_leaves + era_nodes + 3 * writeset_blocks + 64;
 }
 
 struct DMResumeDev
@@ -296,24 +332,37 @@ bool do_create_dm_snapshot(const std::string& dev, const std::string& dev_clone,
         return false;
     }
 
+    // Resume the device on every return from here on. Returning while it is still suspended would
+    // block all I/O to it (for the root volume: hang the system).
+    DMResumeDev resume_dev(dev, cookie);
+
     int64_t init_era;
-    if (get_era(dev_clone, init_era))
+    int64_t meta_free = -1;
+    int64_t min_meta_free = era_min_free_metadata_blocks(dev_size);
+    bool use_era = get_era(dev_clone, init_era, &meta_free);
+    if (use_era && meta_free < min_meta_free)
+    {
+        // A checkpoint/take_metadata_snap cycle that runs out of dm-era metadata space puts the era
+        // target into fail mode, which fails all writes to the volume. Fall back to a full read.
+        std::cout << "Not enough free dm-era metadata space for CBT (" << meta_free << " free blocks, need "
+            << min_meta_free << "). Not using CBT for this backup." << std::endl;
+        use_era = false;
+    }
+
+    if (use_era)
     {
         std::cout << "Checkpointing device for CBT..." << std::endl;
 
-        if (!do_message(dev_clone, "checkpoint"))
+        bool checkpoint_ok = do_message(dev_clone, "checkpoint");
+        if (!checkpoint_ok)
         {
-            if (!dm_udev_wait(cookie))
-        {
-            std::cerr << "Error waiting for udev cookie release (2)" << std::endl;
-        }
-            return false;
+            std::cout << "Checkpointing dm-era device failed. Not using CBT for this backup." << std::endl;
         }
 
         int64_t starttime = getTimeMS();
 
         bool era_update = false;
-        while (getTimeMS() - starttime < 60000)
+        while (checkpoint_ok && getTimeMS() - starttime < 60000)
         {
             int64_t curr_era;
             if (get_era(dev_clone, curr_era)
@@ -332,9 +381,6 @@ bool do_create_dm_snapshot(const std::string& dev, const std::string& dev_clone,
             std::cout << "CBT_FILE=" << era_access_dev << std::endl;
         }
     }
-
-    DMResumeDev resume_dev(dev, cookie);
-
 
     std::cout << "Creating snapshot device..." << std::endl;
 
