@@ -97,10 +97,17 @@ then
 elif modprobe dm_era && ! dmsetup table "$DEVICE" | grep " era " > /dev/null 2>&1 && ! dmsetup table "$DEVICE" | grep " snapshot-origin " > /dev/null 2>&1
 then
 	echo "Layering in dm-era device..."
-	META_SIZE=$(( (((DEV_SIZE*4)/1024)/512)*512 + 3*1024*1024 ))
-	if [ $META_SIZE -lt $((4*1024*1024)) ]
+	# dm-era metadata (512KiB era blocks): the era array (4 bytes per block) plus a second copy of it,
+	# because digesting a writeset while a metadata snapshot is held can copy every era array leaf;
+	# up to four writesets (1 bit per block each); and slack, including up to 2MiB lost when
+	# urbackupclientbackend --print-dm-file-extents rounds the file extents to 1MiB boundaries.
+	# urbackupclient_dmsnaptool skips CBT if less than this is free.
+	ERA_BLOCKS=$(( (DEV_SIZE+1023)/1024 ))
+	META_SIZE=$(( ERA_BLOCKS*4*2 + (ERA_BLOCKS/8)*4 + 8*1024*1024 ))
+	META_SIZE=$(( ((META_SIZE+1048575)/1048576)*1048576 ))
+	if [ $META_SIZE -lt $((16*1024*1024)) ]
 	then
-		META_SIZE=$((4*1024*1024))
+		META_SIZE=$((16*1024*1024))
 	fi
 
 	if [ -e "$SNAP_MOUNTPOINT/$ERA_META_FN" ]
