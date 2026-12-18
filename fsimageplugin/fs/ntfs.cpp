@@ -564,12 +564,14 @@ void Runlist::reset(void)
 
 bool Runlist::getNext(RunlistItem &item)
 {
-	char f=*pos;
+	unsigned char f=*pos;
 	if(f==0)
 		return false;
 
-	char offset_size=f >> 4;
-	char length_size=f &  0x0F;
+	unsigned char offset_size=f >> 4;
+	unsigned char length_size=f &  0x0F;
+	if(offset_size>8 || length_size>8)
+		return false;
 	item.length=0;
 	item.offset=0;
 	memcpy(&item.length, pos+1, length_size);
