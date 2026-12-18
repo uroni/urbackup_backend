@@ -574,14 +574,12 @@ bool Runlist::getNext(RunlistItem &item)
 	item.offset=0;
 	memcpy(&item.length, pos+1, length_size);
 
-	bool is_signed=(*(pos+1+length_size+offset_size-1) & 0x80)>0;
+	bool is_signed=offset_size>0 && (*(pos+1+length_size+offset_size-1) & 0x80)>0;
 	memcpy(&item.offset, pos+1+length_size, offset_size);
 
 	if(is_signed)
 	{
-		char * ar=(char*)&item.offset;
-		ar[offset_size-1]=ar[offset_size-1] & 0x7F;
-		item.offset*=-1;
+		memset((char*)&item.offset+offset_size, 0xFF, sizeof(item.offset)-offset_size);
 	}
 
 	pos+=1+offset_size+length_size;
