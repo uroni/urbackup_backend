@@ -311,6 +311,7 @@ _u32 FSNTFS::sectorRead(int64 pos, char *buffer, _u32 bsize)
 	_u32 read=dev->Read(rbuf, rbsize);
 	if(read!=rbsize && read<(pos-rpos)+bsize)
 	{
+		delete [] rbuf;
 		return 0;
 	}
 	memcpy(buffer, &rbuf[pos-rpos], bsize);
