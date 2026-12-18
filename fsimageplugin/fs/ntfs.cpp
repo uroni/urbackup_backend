@@ -320,8 +320,9 @@ _u32 FSNTFS::sectorRead(int64 pos, char *buffer, _u32 bsize)
 
 bool FSNTFS::applyFixups(char *data, size_t datasize, char* fixups, size_t fixups_size)
 {
-	unsigned int num_fixups=(unsigned int)datasize/sectorsize;
-	if(num_fixups>(fixups_size-2)/2)
+	//The update sequence covers every 512 bytes of the record, whatever the sector size
+	size_t num_fixups=datasize/512;
+	if(fixups_size<2 || (fixups_size-2)/2<num_fixups)
 	{
 		Server->Log("Number of fixups wrong!", LL_ERROR);
 		return false;
@@ -329,16 +330,15 @@ bool FSNTFS::applyFixups(char *data, size_t datasize, char* fixups, size_t fixup
 	char seq_number[2];
 	memcpy(seq_number, fixups, 2);
 	
-	size_t t=0;
-	for(size_t i=2;i<fixups_size;i+=2,++t)
+	for(size_t t=0;t<num_fixups;++t)
 	{
-		if( data[(t+1)*sectorsize-2]!=seq_number[0] || data[(t+1)*sectorsize-1]!=seq_number[1] )
+		if( data[(t+1)*512-2]!=seq_number[0] || data[(t+1)*512-1]!=seq_number[1] )
 		{
 			Server->Log("Cluster corrupted. Stopping. (Testing fixup failed)", LL_ERROR);
 			return false;
 		}
-		data[(t+1)*sectorsize-2]=fixups[i];
-		data[(t+1)*sectorsize-1]=fixups[i+1];
+		data[(t+1)*512-2]=fixups[2+t*2];
+		data[(t+1)*512-1]=fixups[3+t*2];
 	}
 
 	return true;
