@@ -37,6 +37,8 @@ namespace
 {
 	const int vss_wait_timeout = 2 * 60 * 1000; // 2 min
 	const int vss_wait_timeout_long = 10 * 60 * 1000;
+	//Microsoft Software Shadow Copy provider. Without it VSS prefers any other installed provider
+	const VSS_ID vss_system_provider = { 0xb5946137, 0x7b9f, 0x4925, { 0xaf, 0x80, 0x51, 0xab, 0xd6, 0x0b, 0x20, 0xd5 } };
 
 	std::string sortHex(UINT i)
 	{
@@ -641,7 +643,13 @@ bool IndexThread::start_shadowcopy_win(SCDirs * dir, std::string &wpath, bool fo
 				}
 			}
 
-			CHECK_COM_RESULT_RELEASE(backupcom->AddToSnapshotSet(&(Server->ConvertToWchar(selected_vols[i])[0]), GUID_NULL, &additional_refs[i].volid));
+			std::wstring wvol = Server->ConvertToWchar(selected_vols[i]);
+			HRESULT hr = backupcom->AddToSnapshotSet(&wvol[0], vss_system_provider, &additional_refs[i].volid);
+			if (hr != S_OK)
+			{
+				VSSLog("System VSS provider cannot snapshot " + selected_vols[i] + " (" + GetErrorHResErrStr(hr) + "). Using the default provider.", LL_INFO);
+				CHECK_COM_RESULT_RELEASE(backupcom->AddToSnapshotSet(&wvol[0], GUID_NULL, &additional_refs[i].volid));
+			}
 
 			if (selected_vols[i] == wpath_lower)
 			{
