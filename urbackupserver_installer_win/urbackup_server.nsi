@@ -112,10 +112,39 @@ Section "install"
 		${EndIf}
 	${EndIf}
 	
+	; ImDisk may also be installed separately, possibly in a newer version: run the bundled setup only if it is
+	; missing or older, and remember whether UrBackup installed it, so that uninstall leaves a separate ImDisk alone
+	StrCpy $2 "1" ; run the bundled ImDisk setup
+	StrCpy $3 "1" ; UrBackup installed ImDisk
+	${If} ${FileExists} "$SYSDIR\drivers\imdisk.sys"
+		StrCpy $3 "0"
+		GetDLLVersionLocal "..\deps\redist\imdiskinst\sys\amd64\imdisk.sys" $R2 $R3
+		ClearErrors
+		GetDLLVersion "$SYSDIR\drivers\imdisk.sys" $R0 $R1
+		${IfNot} ${Errors}
+			${If} $R0 U> $R2
+				StrCpy $2 "0"
+			${ElseIf} $R0 == $R2
+			${AndIf} $R1 U>= $R3
+				StrCpy $2 "0"
+				; Same version from an earlier UrBackup install, which did not leave the marker file yet
+				${If} ${FileExists} "$INSTDIR\imdisk\install.cmd"
+					StrCpy $3 "1"
+				${EndIf}
+			${EndIf}
+		${EndIf}
+	${EndIf}
+	
 	SetOutPath "$INSTDIR\imdisk"
 	File /r "..\deps\redist\imdiskinst\*"
-	System::Call 'Kernel32::SetEnvironmentVariable(t, t)i ("IMDISK_SILENT_SETUP", "1").r0'
-	nsExec::ExecToLog '"$INSTDIR\imdisk\install.cmd"'
+	${If} $3 == "1"
+		FileOpen $0 "$INSTDIR\imdisk\installed_by_urbackup" w
+		FileClose $0
+	${EndIf}
+	${If} $2 == "1"
+		System::Call 'Kernel32::SetEnvironmentVariable(t, t)i ("IMDISK_SILENT_SETUP", "1").r0'
+		nsExec::ExecToLog '"$INSTDIR\imdisk\install.cmd"'
+	${EndIf}
 	
 	!insertmacro SERVICE running "UrBackupWinServer" ""
 	Pop $0
@@ -224,8 +253,10 @@ Section "Uninstall"
 		SetRegView 64
 	${EndIf}
 	
-	System::Call 'Kernel32::SetEnvironmentVariable(t, t)i ("IMDISK_SILENT_SETUP", "1").r0'
-	nsExec::ExecToLog '"$INSTDIR\imdisk\uninstall_imdisk.cmd"'
+	${If} ${FileExists} "$INSTDIR\imdisk\installed_by_urbackup"
+		System::Call 'Kernel32::SetEnvironmentVariable(t, t)i ("IMDISK_SILENT_SETUP", "1").r0'
+		nsExec::ExecToLog '"$INSTDIR\imdisk\uninstall_imdisk.cmd"'
+	${EndIf}
 	
 	!insertmacro SERVICE stop "UrBackupWinServer" ""
 	!insertmacro SERVICE waitfor "UrBackupWinServer" "status=stopped"
