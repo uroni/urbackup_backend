@@ -122,7 +122,7 @@ void ServerCleanupThread::operator()(void)
 				ScopedProcess nightly_cleanup(std::string(), sa_emergency_cleanup, std::string(), logid, false, LOG_CATEGORY_CLEANUP);
 
 				deletePendingClients();
-				bool b = do_cleanup(cleanup_action.minspace, cleanup_action.cleanup_other);
+				bool b = do_cleanup(cleanup_action.minspace, cleanup_action.cleanup_other, cleanup_action.storage);
 				if(cleanup_action.result!=NULL)
 				{
 					*(cleanup_action.result)=b;
@@ -433,20 +433,11 @@ void ServerCleanupThread::do_cleanup(void)
 
 	{
 		ServerSettings server_settings(db);
-		int64 total_space=os_total_space(server_settings.getSettings()->backupfolder);
-		if(total_space!=-1)
+		bool separate_storage = hasSeparateImageStorage(server_settings);
+		cleanup_soft_quota(server_settings, ECleanupStorage_Files, separate_storage);
+		if(separate_storage)
 		{
-			int64 amount=cleanup_amount(server_settings.getSettings()->global_soft_fs_quota, db);
-			if(amount<total_space)
-			{
-				ServerLogger::Log(logid, "Space to free: "+PrettyPrintBytes(total_space-amount), LL_INFO);
-				cleanup_images(total_space-amount);
-				cleanup_files(total_space-amount);
-			}
-		}
-		else
-		{
-			ServerLogger::Log(logid, "Error getting total used space of backup folder", LL_ERROR);
+			cleanup_soft_quota(server_settings, ECleanupStorage_Images, separate_storage);
 		}
 	}
 
@@ -464,7 +455,44 @@ void ServerCleanupThread::do_cleanup(void)
 	}
 }
 
-bool ServerCleanupThread::do_cleanup(int64 minspace, bool do_cleanup_other)
+void ServerCleanupThread::cleanup_soft_quota(ServerSettings& settings, ECleanupStorage storage, bool separate_storage)
+{
+	int64 total_space=os_total_space(storage==ECleanupStorage_Images ?
+		settings.getSettings()->backupfolder_uncompr : settings.getSettings()->backupfolder);
+	if(total_space==-1)
+	{
+		ServerLogger::Log(logid, "Error getting total used space of backup folder", LL_ERROR);
+		return;
+	}
+
+	int64 amount=cleanup_amount(settings.getSettings()->global_soft_fs_quota, total_space);
+	if(amount<total_space)
+	{
+		ServerLogger::Log(logid, "Space to free: "+PrettyPrintBytes(total_space-amount), LL_INFO);
+		cleanup_images(total_space-amount, storage);
+		if(!separate_storage || storage==ECleanupStorage_Files)
+			cleanup_files(total_space-amount);
+	}
+}
+
+bool ServerCleanupThread::hasSeparateImageStorage(ServerSettings& settings)
+{
+	SSettings* s = settings.getSettings();
+	if(!s->hasSeparateImageFolder())
+		return false;
+
+	if(os_total_space(os_file_prefix(s->backupfolder))!=os_total_space(os_file_prefix(s->backupfolder_uncompr)))
+		return true;
+
+	//Both folders on one volume have the same free space, measured before and after to allow for concurrent writes
+	int64 before=os_free_space(os_file_prefix(s->backupfolder));
+	int64 image_free=os_free_space(os_file_prefix(s->backupfolder_uncompr));
+	int64 after=os_free_space(os_file_prefix(s->backupfolder));
+
+	return image_free<(std::min)(before, after) || image_free>(std::max)(before, after);
+}
+
+bool ServerCleanupThread::do_cleanup(int64 minspace, bool do_cleanup_other, ECleanupStorage storage)
 {
 	ServerStatus::incrementServerNospcStalled(1);
 	IScopedLock lock(a_mutex);
@@ -482,9 +510,16 @@ bool ServerCleanupThread::do_cleanup(int64 minspace, bool do_cleanup_other)
 		ServerLogger::Log(logid, "Space to free: "+PrettyPrintBytes(minspace), LL_INFO);
 	}
 
+	bool separate_storage;
+	{
+		ServerSettings server_settings(db);
+		separate_storage = hasSeparateImageStorage(server_settings);
+	}
+
 	removeerr.clear();
-	cleanup_images(minspace);
-	cleanup_files(minspace);
+	cleanup_images(minspace, storage);
+	if(!separate_storage || storage==ECleanupStorage_Files)
+		cleanup_files(minspace);
 	cleanup_images();
 	cleanup_files();
 
@@ -501,7 +536,7 @@ bool ServerCleanupThread::do_cleanup(int64 minspace, bool do_cleanup_other)
 	db->destroyAllQueries();
 
 	ServerSettings settings(db);
-	int r=hasEnoughFreeSpace(minspace, &settings);
+	int r=hasEnoughFreeSpace(minspace, &settings, storage);
 
 	ServerStatus::incrementServerNospcStalled(-1);
 
@@ -532,6 +567,8 @@ void ServerCleanupThread::do_remove_unknown(void)
 	ServerLinkDao link_dao(Server->getDatabase(Server->getThreadID(), URBACKUPDB_SERVER_LINKS));
 
 	std::string backupfolder=settings.getSettings()->backupfolder;
+	std::string image_folder=settings.getSettings()->backupfolder_uncompr;
+	bool separate_image_folder=settings.getSettings()->hasSeparateImageFolder();
 
 	std::vector<ServerCleanupDao::SClientInfo> res_clients=cleanupdao->getClients();
 
@@ -562,6 +599,14 @@ void ServerCleanupThread::do_remove_unknown(void)
 		for(size_t j=0;j<res_image_backups.size();++j)
 		{
 			std::string backup_path=res_image_backups[j].path;
+
+			if(separate_image_folder
+				&& next(backup_path, 0, image_folder+os_file_sep())
+				&& !os_directory_exists(os_file_prefix(image_folder+os_file_sep()+clientname)) )
+			{
+				Server->Log("Image backup folder of client \""+clientname+"\" not found in \""+image_folder+"\". Not removing image backup [id="+convert(res_image_backups[j].id)+"] from the database.", LL_WARNING);
+				continue;
+			}
 
 			IFile *tf=Server->openFile(os_file_prefix(backup_path), MODE_READ);
 			if(tf==NULL)
@@ -733,6 +778,11 @@ void ServerCleanupThread::do_remove_unknown(void)
 				}
 			}
 		}
+		if(separate_image_folder)
+		{
+			remove_unknown_image_folders(image_folder+os_file_sep()+clientname, clientid);
+		}
+
 		check_symlinks(res_clients[i], backupfolder, false);
 	}
 
@@ -770,11 +820,46 @@ void ServerCleanupThread::do_remove_unknown(void)
 	FileIndex::flush();
 }
 
-int ServerCleanupThread::hasEnoughFreeSpace(int64 minspace, ServerSettings *settings)
+void ServerCleanupThread::remove_unknown_image_folders(const std::string& client_folder, int clientid)
+{
+	std::vector<ServerCleanupDao::SImageBackupInfo> res_images=cleanupdao->getClientImages(clientid);
+	std::vector<SFile> files=getFiles(client_folder, NULL);
+
+	for(size_t i=0;i<files.size();++i)
+	{
+		//The folder may contain data not created by UrBackup, so only look at folders named by constructImagePath
+		if(!files[i].isdir || files[i].issym
+			|| files[i].name.find("_Image_")==std::string::npos)
+			continue;
+
+		bool found=false;
+		for(size_t j=0;j<res_images.size();++j)
+		{
+			if(ExtractFileName(ExtractFilePath(res_images[j].path))==files[i].name)
+			{
+				found=true;
+				break;
+			}
+		}
+
+		if(!found)
+		{
+			std::string rm_dir=client_folder+os_file_sep()+files[i].name;
+			Server->Log("Image backup \""+rm_dir+"\" not found in database. Deleting it.", LL_WARNING);
+			if(!os_remove_nonempty_dir(os_file_prefix(rm_dir)))
+			{
+				Server->Log("Could not delete directory \""+rm_dir+"\"", LL_ERROR);
+			}
+		}
+	}
+}
+
+int ServerCleanupThread::hasEnoughFreeSpace(int64 minspace, ServerSettings *settings, ECleanupStorage storage)
 {
 	if(minspace!=-1)
 	{
-		std::string path=settings->getSettings()->backupfolder;
+		std::string path=storage==ECleanupStorage_Images ?
+			settings->getSettings()->backupfolder_uncompr : settings->getSettings()->backupfolder;
 		int64 available_space=os_free_space(os_file_prefix(path));
 		if(available_space==-1)
 		{
@@ -815,10 +900,15 @@ bool ServerCleanupThread::deleteAndTruncateFile(logid_t logid, std::string path)
 
 bool ServerCleanupThread::deleteImage(logid_t logid, std::string clientname, std::string path)
 {
-	std::string image_extension = findextension(path);
+	bool snapshot_image = false;
+	if (findextension(path) == "raw"
+		&& BackupServer::isImageSnapshotsEnabled())
+	{
+		ServerSettings settings(Server->getDatabase(Server->getThreadID(), URBACKUPDB_SERVER));
+		snapshot_image = BackupServer::isSnapshotImage(settings.getSettings()->backupfolder, clientname, path);
+	}
 
-	if (image_extension != "raw"
-		|| !BackupServer::isImageSnapshotsEnabled())
+	if (!snapshot_image)
 	{
 		bool b = true;
 		if (!deleteAndTruncateFile(logid, path))
@@ -880,7 +970,7 @@ int ServerCleanupThread::max_removable_incr_images(ServerSettings& settings, int
 	return max_allowed_del_refs;
 }
 
-bool ServerCleanupThread::cleanup_one_imagebackup_client(int clientid, int64 minspace, int& imagebid)
+bool ServerCleanupThread::cleanup_one_imagebackup_client(int clientid, int64 minspace, int& imagebid, const ECleanupStorage* only_storage)
 {
 	ServerSettings settings(db, clientid);
 
@@ -907,7 +997,13 @@ bool ServerCleanupThread::cleanup_one_imagebackup_client(int clientid, int64 min
 			ServerLogger::Log(logid, "Deleting full image backup ( id="+convert(res_info.id)+", backuptime="+res_info.backuptime+", path="+res_info.path+", letter="+res_info.letter+" ) from client \""+clientname.value+"\" ( id="+convert(clientid)+" ) ...", LL_INFO);
 		}
 
-		if (isImageLockedFromCleanup(backupid))
+		if (only_storage!=NULL
+			&& settings.getSettings()->isInImageFolder(res_info.path)!=(*only_storage==ECleanupStorage_Images) )
+		{
+			ServerLogger::Log(logid, "Backup image is not on the storage that needs free space");
+			notit.push_back(backupid);
+		}
+		else if (isImageLockedFromCleanup(backupid))
 		{
 			ServerLogger::Log(logid, "Backup image is locked from cleanup");
 			notit.push_back(backupid);
@@ -965,7 +1061,13 @@ bool ServerCleanupThread::cleanup_one_imagebackup_client(int clientid, int64 min
 			ServerLogger::Log(logid, "Deleting incremental image backup ( id="+convert(res_info.id)+", backuptime="+res_info.backuptime+", path="+res_info.path+", letter="+res_info.letter+" ) from client \""+clientname.value+"\" ( id="+convert(clientid)+" ) ...", LL_INFO);
 		}
 
-		if (isImageLockedFromCleanup(backupid))
+		if (only_storage!=NULL
+			&& settings.getSettings()->isInImageFolder(res_info.path)!=(*only_storage==ECleanupStorage_Images) )
+		{
+			ServerLogger::Log(logid, "Backup image is not on the storage that needs free space");
+			notit.push_back(backupid);
+		}
+		else if (isImageLockedFromCleanup(backupid))
 		{
 			ServerLogger::Log(logid, "Backup image is locked from cleanup");
 			notit.push_back(backupid);
@@ -1004,8 +1106,18 @@ bool ServerCleanupThread::cleanup_one_imagebackup_client(int clientid, int64 min
 	return false;
 }
 
-void ServerCleanupThread::cleanup_images(int64 minspace)
+void ServerCleanupThread::cleanup_images(int64 minspace, ECleanupStorage storage)
 {
+	{
+		ServerSettings settings(db);
+		if(settings.getSettings()->hasSeparateImageFolder()
+			&& !os_directory_exists(os_file_prefix(settings.getSettings()->backupfolder_uncompr)))
+		{
+			ServerLogger::Log(logid, "Image backup folder \""+settings.getSettings()->backupfolder_uncompr+"\" does not exist. Not cleaning up image backups.", LL_ERROR);
+			return;
+		}
+	}
+
 	std::vector<ServerCleanupDao::SIncompleteImages> incomplete_images=cleanupdao->getIncompleteImages();
 	for(size_t i=0;i<incomplete_images.size();++i)
 	{
@@ -1047,7 +1159,9 @@ void ServerCleanupThread::cleanup_images(int64 minspace)
 	ServerSettings settings(db);
 	cleanup_all_system_images(settings);
 
-	int r=hasEnoughFreeSpace(minspace, &settings);
+	const ECleanupStorage* only_storage = minspace!=-1 && hasSeparateImageStorage(settings) ? &storage : NULL;
+
+	int r=hasEnoughFreeSpace(minspace, &settings, storage);
 	if( r==-1 || r==1)
 		return;
 
@@ -1062,9 +1176,9 @@ void ServerCleanupThread::cleanup_images(int64 minspace)
 			int clientid = res[i];
 
 			int imagebid;
-			if (cleanup_one_imagebackup_client(clientid, minspace, imagebid))
+			if (cleanup_one_imagebackup_client(clientid, minspace, imagebid, only_storage))
 			{
-				int r = hasEnoughFreeSpace(minspace, &settings);
+				int r = hasEnoughFreeSpace(minspace, &settings, storage);
 				if (r == -1 || r == 1)
 					return;
 
@@ -1072,7 +1186,7 @@ void ServerCleanupThread::cleanup_images(int64 minspace)
 			}
 		}
 
-		int r = hasEnoughFreeSpace(minspace, &settings);
+		int r = hasEnoughFreeSpace(minspace, &settings, storage);
 		if (r == -1 || r == 1)
 			return;
 	}	
@@ -1373,7 +1487,7 @@ void ServerCleanupThread::cleanup_files(int64 minspace)
 		deleted_something=false;
 
 		{			
-			int r=hasEnoughFreeSpace(minspace, &settings);
+			int r=hasEnoughFreeSpace(minspace, &settings, ECleanupStorage_Files);
 			if( r==-1 || r==1 )
 					return;
 		}
@@ -1387,7 +1501,7 @@ void ServerCleanupThread::cleanup_files(int64 minspace)
 			if(cleanup_one_filebackup_client(clientid, minspace, filebid))
 			{
 				ServerSettings settings(db);
-				int r=hasEnoughFreeSpace(minspace, &settings);
+				int r=hasEnoughFreeSpace(minspace, &settings, ECleanupStorage_Files);
 				if( r==-1 || r==1 )
 						return;
 
@@ -1627,6 +1741,11 @@ void ServerCleanupThread::removeClient(int clientid)
 	deleteClientSQL(db, clientid);
 	//delete dirs
 	os_remove_nonempty_dir(settings.getSettings()->backupfolder+os_file_sep()+clientname);
+	if(settings.getSettings()->hasSeparateImageFolder())
+	{
+		//Only removed if empty. It may contain data not created by UrBackup
+		os_remove_dir(os_file_prefix(settings.getSettings()->backupfolder_uncompr+os_file_sep()+clientname));
+	}
 	Server->deleteFile(settings.getSettings()->backupfolder+os_file_sep()+"clients"+os_file_sep()+clientname);
 }
 
@@ -1987,10 +2106,10 @@ bool ServerCleanupThread::truncate_files_recurisve(std::string path)
 	return true;
 }
 
-bool ServerCleanupThread::cleanupSpace(int64 minspace, bool do_cleanup_other)
+bool ServerCleanupThread::cleanupSpace(int64 minspace, bool do_cleanup_other, ECleanupStorage storage)
 {
 	bool result;
-	Server->getThreadPool()->executeWait(new ServerCleanupThread(CleanupAction(minspace, &result, do_cleanup_other)),
+	Server->getThreadPool()->executeWait(new ServerCleanupThread(CleanupAction(minspace, &result, do_cleanup_other, storage)),
 		"free space");
 	return result;
 }
@@ -2058,7 +2177,20 @@ bool ServerCleanupThread::enforce_quota(int clientid, std::ostringstream& log)
 			return false;
 		}
 
-		int64 client_quota=cleanup_amount(client_settings.getSettings()->client_quota, db);
+		int64 total_space=os_total_space(client_settings.getSettings()->backupfolder);
+		bool separate_storage=hasSeparateImageStorage(client_settings);
+		if(total_space!=-1 && separate_storage)
+		{
+			int64 image_total_space=os_total_space(client_settings.getSettings()->backupfolder_uncompr);
+			total_space=image_total_space==-1 ? -1 : (total_space+image_total_space);
+		}
+		if(total_space==-1)
+		{
+			log << "Error getting total space of backup storage\r\n";
+			return false;
+		}
+
+		int64 client_quota=cleanup_amount(client_settings.getSettings()->client_quota, total_space);
 
 		log << "Client uses " << PrettyPrintBytes(used_storage.value) << " and has a quota of " << PrettyPrintBytes(client_quota) << "\r\n";
 
@@ -2077,7 +2209,9 @@ bool ServerCleanupThread::enforce_quota(int clientid, std::ostringstream& log)
 		int nopc=0;
 		while(used_storage.value>client_quota && nopc<2)
 		{
-			std::string path=client_settings.getSettings()->backupfolder;
+			ECleanupStorage storage = state==0 ? ECleanupStorage_Images : ECleanupStorage_Files;
+			std::string path=storage==ECleanupStorage_Images ?
+				client_settings.getSettings()->backupfolder_uncompr : client_settings.getSettings()->backupfolder;
 			int64 available_space=os_free_space(os_file_prefix(path));
 
 			if(available_space==-1)
@@ -2107,7 +2241,9 @@ bool ServerCleanupThread::enforce_quota(int clientid, std::ostringstream& log)
 						log << "Removed image backupd with id " << imagebid << "\r\n";
 						did_remove_something = true;
 						//TODO: wait here for btrfs subvol remove to finish
-						if (hasEnoughFreeSpace(target_minspace, &client_settings))
+						//The image may be on either storage, so look at the used storage again if they are separate
+						if (separate_storage
+							|| hasEnoughFreeSpace(target_minspace, &client_settings, storage))
 						{
 							enough_space = true;
 							break;
@@ -2136,7 +2272,7 @@ bool ServerCleanupThread::enforce_quota(int clientid, std::ostringstream& log)
 					did_remove_something=true;
 					nopc=0;
 					//TODO: wait here for btrfs subvol remove to finish
-					if(hasEnoughFreeSpace(target_minspace, &client_settings))
+					if(hasEnoughFreeSpace(target_minspace, &client_settings, storage))
 					{
 						break;
 					}

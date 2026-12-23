@@ -4385,6 +4385,7 @@ g.settings_list=[
 ];
 g.general_settings_list=[
 "backupfolder",
+"backupfolder_uncompr",
 "no_images",
 "no_file_backups",
 "autoshutdown",

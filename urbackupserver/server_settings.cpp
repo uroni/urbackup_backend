@@ -317,7 +317,9 @@ void ServerSettings::readSettingsDefault(ISettingsReader* settings_default,
 		settings->no_images = (settings_global->getValue("no_images", "false") == "true");
 		settings->no_file_backups = (settings_global->getValue("no_file_backups", "false") == "true");
 		settings->backupfolder = trim(settings_global->getValue("backupfolder", DEFAULT_BACKUP_FOLDER));
-		settings->backupfolder_uncompr = trim(settings_global->getValue("backupfolder_uncompr", settings->backupfolder));
+		settings->backupfolder_uncompr = trim(settings_global->getValue("backupfolder_uncompr", ""));
+		if (settings->backupfolder_uncompr.empty())
+			settings->backupfolder_uncompr = settings->backupfolder;
 		settings->autoshutdown = (settings_global->getValue("autoshutdown", "false") == "true");;
 		settings->startup_cleanup = (settings_global->getValue("startup_cleanup", "false") == "true");
 		settings->download_client = (settings_global->getValue("download_client", "true") == "true");
@@ -1066,6 +1068,16 @@ int ServerSettings::getUpdateFreqFileFull()
 	return static_cast<int>(currentTimeSpanValue(local_settings->update_freq_full)+1);
 }
 
+bool SSettings::isInImageFolder(const std::string& path) const
+{
+	if (!next(path, 0, backupfolder_uncompr + os_file_sep()))
+		return false;
+
+	//One folder can be inside the other
+	return !next(path, 0, backupfolder + os_file_sep())
+		|| backupfolder_uncompr.size() >= backupfolder.size();
+}
+
 std::string ServerSettings::getImageFileFormat()
 {
 	std::string image_file_format = getSettings()->image_file_format;
@@ -1078,8 +1090,7 @@ std::string ServerSettings::getImageFileFormatInt( const std::string& image_file
 {
 	if(image_file_format == image_file_format_default)
 	{
-		if(BackupServer::isImageSnapshotsEnabled()
-			|| BackupServer::canReflink())
+		if(BackupServer::canCowRawImages())
 		{
 			return image_file_format_cowraw;
 		}
@@ -1087,6 +1098,12 @@ std::string ServerSettings::getImageFileFormatInt( const std::string& image_file
 		{
 			return image_file_format_default;
 		}
+	}
+	else if (image_file_format == image_file_format_cowraw
+		&& BackupServer::isImageFolderSeparate()
+		&& !BackupServer::canCowRawImages())
+	{
+		return image_file_format_default;
 	}
 	else
 	{

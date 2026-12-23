@@ -13,6 +13,7 @@ const CLEANUP_WINDOW_REGEX =
 
 export const SERVER_LABELS = {
   backupfolder: "Backup storage path",
+  backupfolder_uncompr: "Image backup storage path",
   no_images: "Do not do image backups",
   no_file_backups: "Do not do file backups",
   autoshutdown: "Automatically shut down server",
@@ -78,6 +79,7 @@ const FORM_MESSAGES = {
 
 export const serverFormSchema: Record<ServerFieldNames, ZodMiniType> = {
   backupfolder: requiredStringValidation(FORM_MESSAGES["backupfolder"]),
+  backupfolder_uncompr: z.string(),
   max_sim_backups: integerValidation(FORM_MESSAGES["max_sim_backups"], {
     required: true,
   }),
@@ -137,6 +139,12 @@ const baseServerFields: BaseField<ServerFieldNames>[] = [
   {
     name: "backupfolder",
     type: "text",
+  },
+  {
+    name: "backupfolder_uncompr",
+    type: "text",
+    description:
+      "Separate folder for new image backups, e.g. on another disk. Leave empty to use the backup storage path.",
   },
   {
     name: "no_images",

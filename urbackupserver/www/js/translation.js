@@ -1515,6 +1515,8 @@ translations.en = {
 "tBackups with a log message of at least log level": "Backups with a log message of at least log level",
 "tStorage allocation": "Storage allocation",
 "tBackup storage path": "Backup storage path",
+"tImage backup storage path": "Image backup storage path",
+"tSame as backup storage path": "Same as backup storage path",
 "tDo not do image backups": "Do not do image backups",
 "tDo not do file backups": "Do not do file backups",
 "tAutomatically shut down server": "Automatically shut down server",

@@ -446,7 +446,7 @@ IVHDFile* ServerVHDWriter::getVHD(void)
 bool ServerVHDWriter::cleanupSpace(void)
 {
 	ServerLogger::Log(logid, "Not enough free space. Cleaning up.", LL_INFO);
-	if(!ServerCleanupThread::cleanupSpace(free_space_lim) )
+	if(!ServerCleanupThread::cleanupSpace(free_space_lim, false, ECleanupStorage_Images) )
 	{
 		ServerLogger::Log(logid, "Could not free space for image. NOT ENOUGH FREE SPACE.", LL_ERROR);
 		return false;
