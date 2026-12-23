@@ -385,10 +385,10 @@ ACTION_IMPL(get_disks)
 		if(blk.path.find("/dev/mapper")==0)
 			continue;
 
-		if(blk.type=="disk")
+		if(blk.isDisk())
 			last_model = blk.model;
 
-		if (!get_parts && blk.type == "disk" ||
+		if (!get_parts && blk.isDisk() ||
 			get_parts && blk.type=="part")
 		{
 			JSON::Object disk;
@@ -670,7 +670,7 @@ ACTION_IMPL(get_spill_disks)
 		if(blk.path.find("/dev/mapper")==0)
 			continue;
 
-		if(blk.type=="disk")
+		if(blk.isDisk())
 		{
 			last_model = blk.model;
 			disk_path = blk.path;

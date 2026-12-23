@@ -94,6 +94,9 @@ namespace restore
 		std::string size;
 		std::string type;
 		std::string path;
+
+		//lsblk reports RAID volumes as raid0, raid1, ...
+		bool isDisk() const { return type == "disk" || type.compare(0, 4, "raid") == 0; }
 	};
 
 	std::vector<SLsblk> lsblk(const std::string& dev);

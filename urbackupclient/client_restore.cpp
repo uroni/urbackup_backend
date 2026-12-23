@@ -919,6 +919,22 @@ namespace restore
 		return true;
 	}
 	
+	bool is_raid_member(const std::string& maj_min)
+	{
+		std::vector<SFile> holders = getFiles("/sys/dev/block/"+maj_min+"/holders");
+		for(size_t i=0;i<holders.size();++i)
+		{
+			if(!next(holders[i].name, 0, "md"))
+				continue;
+
+			//Incomplete arrays and metadata containers are inactive. The disk is still usable then
+			std::string state = trim(getStreamFile("/sys/block/"+holders[i].name+"/md/array_state"));
+			if(!state.empty() && state!="inactive" && state!="clear")
+				return true;
+		}
+		return false;
+	}
+
 	std::vector<SLsblk> lsblk(const std::string& dev)
 	{
 		int rc = system(("lsblk -x MAJ:MIN -o MAJ:MIN,MODEL,SIZE,TYPE,PATH -P "+dev+" 1> out").c_str());
@@ -944,6 +960,21 @@ namespace restore
 			c.path = getbetween("PATH=\"", "\"", lines[i]);
 			
 			if(next(c.path, 0, "/dev/fd"))
+				continue;
+
+			if(c.isDisk() && c.type!="disk" && c.model.empty())
+				c.model = "RAID volume ("+c.type+")";
+
+			//RAID volumes are listed once per member disk
+			bool listed = false;
+			for(size_t j=0;j<ret.size();++j)
+			{
+				if(ret[j].maj_min==c.maj_min)
+					listed = true;
+			}
+
+			//Members of a RAID must only be written to via the RAID volume
+			if(listed || is_raid_member(c.maj_min))
 				continue;
 			
 			ret.push_back(c);
@@ -2742,7 +2773,7 @@ void restore_wizard(void)
 				
 				for(size_t i=0;i<drives.size();++i)
 				{
-					if(drives[i].type=="disk" && !drives[i].path.empty())
+					if(drives[i].isDisk() && !drives[i].path.empty())
 					{
 						has_disk=true;
 						break;
@@ -2770,7 +2801,7 @@ void restore_wizard(void)
 				std::string mi;
 				for(size_t i=0;i<drives.size();++i)
 				{
-					if(drives[i].type=="disk")
+					if(drives[i].isDisk())
 					{
 						mi+="\""+convert((int)i+1)+"\" \""+drives[i].model+" `cat urbackup/restore/size`: "+drives[i].size+"\" ";
 					}

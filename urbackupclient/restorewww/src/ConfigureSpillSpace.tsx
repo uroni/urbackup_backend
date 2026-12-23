@@ -213,7 +213,7 @@ function ConfigureSpillSpace(props: WizardComponent) {
             
             {spillDisks.map( disk => {
                 return <div><Checkbox checked={disk.selected} onChange={ e => spillDiskChange(e, disk) }>
-                    {disk.type==="disk" ? "Disk" : "Partition"} at {disk.path} size {prettyBytes(disk.size)} file system {disk.fstype}
+                    {disk.type==="part" ? "Partition" : "Disk"} at {disk.path} size {prettyBytes(disk.size)} file system {disk.fstype}
                     {disk.selected && disk.tested && disk.destructive &&
                         <Alert type="warning" message="Content of this disk will be overwritten" />
                     }
