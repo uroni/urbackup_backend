@@ -40,7 +40,10 @@ struct SSettings
 
 	int clientid;
 	std::string backupfolder;
+	//Folder for image backups. Same as backupfolder if not configured
 	std::string backupfolder_uncompr;
+	bool hasSeparateImageFolder() const { return backupfolder_uncompr != backupfolder; }
+	bool isInImageFolder(const std::string& path) const;
 	std::string update_freq_incr;
 	std::string update_freq_full;
 	std::string update_freq_image_full;

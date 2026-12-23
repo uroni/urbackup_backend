@@ -37,6 +37,12 @@ public:
 	static void testSnapshotAvailability(IDatabase *db);
 	static bool isFileSnapshotsEnabled();
 	static bool isImageSnapshotsEnabled();
+	static bool isImageFolderSeparate();
+	//Snapshots are only created in the main backup folder. A separate image folder uses reflinks
+	static bool useImageSnapshots();
+	static bool canReflinkImages();
+	static bool canCowRawImages();
+	static bool isSnapshotImage(const std::string& backupfolder, const std::string& clientname, const std::string& path);
 	static bool isReflinkCopy();
 
 	enum ESnapshotMethod
@@ -51,8 +57,10 @@ public:
 
 	static void testFilesystemTransactionAvailabiliy(IDatabase *db);
 	static void testFilesystemLinkAvailability(IDatabase *db, bool reflink);
+	static bool testFilesystemLink(const std::string& folder, bool reflink);
 	static void testFilesystemLinkAvailability(IDatabase *db);
 	static void testFilesystemSyncFs(IDatabase *db);
+	static void testImageFolder(IDatabase *db);
 	static void testFilesystem(IDatabase * db);
 	static void testFilesystemThread();
 	static bool isFilesystemTransactionEnabled();
@@ -112,6 +120,8 @@ private:
 	static bool filesystem_transactions_enabled;
 	static bool use_tree_hashing;
 	static bool can_reflink;
+	static bool image_folder_separate;
+	static bool image_folder_can_reflink;
 	static bool can_hardlink;
 	static bool can_syncfs;
 

@@ -4324,8 +4324,43 @@ bool ClientMain::renameClient(const std::string & clientuid)
 
 	os_sync(backupfolder);
 
+	std::string image_folder = server_settings->getSettings()->backupfolder_uncompr;
+	if (server_settings->getSettings()->hasSeparateImageFolder()
+		&& os_directory_exists(os_file_prefix(image_folder + os_file_sep() + old_name.name)))
+	{
+		os_remove_dir(os_file_prefix(image_folder + os_file_sep() + clientname));
+
+		if (!os_rename_file(os_file_prefix(image_folder + os_file_sep() + old_name.name),
+			os_file_prefix(image_folder + os_file_sep() + clientname)))
+		{
+			ServerLogger::Log(logid, "Failed to rename image backup directory from \"" + old_name.name + "\" to \"" + clientname + "\" during"
+				" rename of " + old_name.name + " to " + clientname + ": " + os_last_error_str() + ". Giving up on renaming.", LL_INFO);
+			os_rename_file(backupfolder + os_file_sep() + clientname, backupfolder + os_file_sep() + old_name.name);
+			os_create_dir(backupfolder + os_file_sep() + clientname);
+			return true;
+		}
+
+		os_sync(image_folder);
+	}
+
+	const std::string old_image_prefix = image_folder + os_file_sep() + old_name.name + os_file_sep();
+
 	for (size_t i = 0; i < images.size(); ++i)
 	{
+		if (server_settings->getSettings()->hasSeparateImageFolder())
+		{
+			if (next(images[i].path, 0, old_image_prefix))
+			{
+				cleanup_dao.changeImagePath(image_folder + os_file_sep() + clientname + os_file_sep()
+					+ images[i].path.substr(old_image_prefix.size()), images[i].id);
+				continue;
+			}
+
+			//Images in a previously configured image folder stay where they are
+			if (os_get_file_type(os_file_prefix(images[i].path)) & EFileType_File)
+				continue;
+		}
+
 		ClientMain::SPathComponents components = extractBackupComponents(images[i].path, backupfolder, old_backupfolders);
 
 		std::string new_path = backupfolder + os_file_sep() + clientname + os_file_sep() + components.path;

@@ -28,12 +28,8 @@
 extern SStartupStatus startup_status;
 
 
-int64 cleanup_amount(std::string cleanup_pc, IDatabase *db)
+int64 cleanup_amount(std::string cleanup_pc, int64 total_space)
 {
-	ServerSettings settings(db);
-
-	int64 total_space=os_total_space(settings.getSettings()->backupfolder);
-
 	if(total_space==-1)
 	{
 		Server->Log("Error getting free space", LL_ERROR);
@@ -119,9 +115,20 @@ int cleanup_cmd(void)
 		cleanup_pc="10%";
 	}
 
-	int64 cleanup_bytes=cleanup_amount(cleanup_pc, db);
+	int64 cleanup_bytes;
+	int64 image_cleanup_bytes=0;
+	bool separate_image_storage;
+	{
+		ServerSettings settings(db);
+		cleanup_bytes=cleanup_amount(cleanup_pc, os_total_space(settings.getSettings()->backupfolder));
+		separate_image_storage=ServerCleanupThread::hasSeparateImageStorage(settings);
+		if(separate_image_storage)
+		{
+			image_cleanup_bytes=cleanup_amount(cleanup_pc, os_total_space(settings.getSettings()->backupfolder_uncompr));
+		}
+	}
 
-	if(cleanup_bytes<0)
+	if(cleanup_bytes<0 || image_cleanup_bytes<0)
 	{
 		return 3;
 	}
@@ -141,6 +148,12 @@ int cleanup_cmd(void)
 	Server->destroyAllDatabases();
 
 	bool b = ServerCleanupThread::cleanupSpace(cleanup_bytes, true);
+
+	if(separate_image_storage)
+	{
+		Server->Log("Cleaning up "+PrettyPrintBytes(image_cleanup_bytes)+" on image backup storage", LL_INFO);
+		b = ServerCleanupThread::cleanupSpace(image_cleanup_bytes, false, ECleanupStorage_Images) && b;
+	}
 
 	if(!b)
 	{

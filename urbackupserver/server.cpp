@@ -56,6 +56,8 @@ std::map<std::string, std::vector<std::string> >  BackupServer::virtual_clients;
 IMutex* BackupServer::virtual_clients_mutex=NULL;
 bool BackupServer::can_mount_images = false;
 bool BackupServer::can_reflink = false;
+bool BackupServer::image_folder_separate = false;
+bool BackupServer::image_folder_can_reflink = false;
 bool BackupServer::can_hardlink = false;
 IMutex* BackupServer::fs_test_mutex = NULL;
 bool BackupServer::can_syncfs = true;
@@ -737,6 +739,37 @@ bool BackupServer::isImageSnapshotsEnabled()
 	return image_snapshots_enabled;
 }
 
+bool BackupServer::isImageFolderSeparate()
+{
+	return image_folder_separate;
+}
+
+bool BackupServer::useImageSnapshots()
+{
+	return image_snapshots_enabled && !image_folder_separate;
+}
+
+bool BackupServer::canReflinkImages()
+{
+	return image_folder_separate ? image_folder_can_reflink : can_reflink;
+}
+
+bool BackupServer::canCowRawImages()
+{
+	return useImageSnapshots() || canReflinkImages();
+}
+
+bool BackupServer::isSnapshotImage(const std::string& backupfolder, const std::string& clientname, const std::string& path)
+{
+	if (!image_snapshots_enabled)
+		return false;
+
+	//The path of images in snapshots can be outdated if the backup storage was moved
+	std::string name = ExtractFileName(ExtractFilePath(path));
+	return os_directory_exists(os_file_prefix(backupfolder + os_file_sep() + clientname + os_file_sep() + name))
+		|| (os_get_file_type(os_file_prefix(path)) & EFileType_File) == 0;
+}
+
 bool BackupServer::isReflinkCopy()
 {
 	return reflink_is_copy;
@@ -884,18 +917,14 @@ void BackupServer::testFilesystemTransactionAvailabiliy( IDatabase *db )
 	}
 }
 
-void BackupServer::testFilesystemLinkAvailability(IDatabase *db, bool reflink)
+bool BackupServer::testFilesystemLink(const std::string& backupfolder, bool reflink)
 {
 	std::string test_type = reflink ? "reflink" : "hardlink";
 	std::string test_type_c = reflink ? "Reflink" : "Hardlink";
-	Server->Log("Testing for "+ test_type+"s in backup destination...", LL_DEBUG);
-
-	ServerSettings settings(db);
+	Server->Log("Testing for "+ test_type+"s in \""+backupfolder+"\"...", LL_DEBUG);
 
 	const std::string testfilename = "FGHTR654kgfdfg5764578kldsfsdfgre66juzfo";
 	const std::string testfilename_reflinked = testfilename + "_2";
-
-	std::string backupfolder = settings.getSettings()->backupfolder;
 
 	writestring("test", backupfolder + os_file_sep() + testfilename);
 
@@ -907,7 +936,7 @@ void BackupServer::testFilesystemLinkAvailability(IDatabase *db, bool reflink)
 	if (!b)
 	{
 		Server->Log("Could not create "+test_type+" at backup destination. "+ test_type_c+"s disabled. "+os_last_error_str(), LL_DEBUG);
-		return;
+		return false;
 	}
 
 	ScopedDeleteFn delete_fn_2(backupfolder + os_file_sep() + testfilename_reflinked);
@@ -916,15 +945,36 @@ void BackupServer::testFilesystemLinkAvailability(IDatabase *db, bool reflink)
 		== "test")
 	{
 		Server->Log("Could create "+test_type+" at backup destination. "+ test_type_c +"s enabled.", LL_DEBUG);
+		return true;
+	}
+	else
+	{
+		Server->Log(test_type_c+" test file content wrong. "+ test_type_c +"s disabled.", LL_DEBUG);
+		return false;
+	}
+}
+
+void BackupServer::testFilesystemLinkAvailability(IDatabase *db, bool reflink)
+{
+	ServerSettings settings(db);
+
+	if (testFilesystemLink(settings.getSettings()->backupfolder, reflink))
+	{
 		if (reflink)
 			can_reflink = true;
 		else
 			can_hardlink = true;
 	}
-	else
-	{
-		Server->Log(test_type_c+" test file content wrong. "+ test_type_c +"s disabled.", LL_DEBUG);
-	}
+}
+
+void BackupServer::testImageFolder(IDatabase *db)
+{
+	ServerSettings settings(db);
+
+	bool separate = settings.getSettings()->hasSeparateImageFolder();
+	image_folder_can_reflink = separate
+		&& testFilesystemLink(settings.getSettings()->backupfolder_uncompr, true);
+	image_folder_separate = separate;
 }
 
 void BackupServer::testFilesystemLinkAvailability(IDatabase * db)
@@ -965,6 +1015,7 @@ void BackupServer::testFilesystem(IDatabase * db)
 {
 	IScopedLock lock(fs_test_mutex);
 
+	testImageFolder(db);
 	testSnapshotAvailability(db);
 	testFilesystemTransactionAvailabiliy(db);
 	testFilesystemLinkAvailability(db);

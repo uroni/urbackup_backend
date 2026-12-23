@@ -201,6 +201,7 @@ void getGeneralSettings(JSON::Object& obj, IDatabase *db, ServerSettings &settin
 #define SET_SETTING_DB_BOOL(x, def) obj.set(#x, settings_db->getValue(#x, convert(def))=="true")
 
 	SET_SETTING(backupfolder);
+	SET_SETTING_DB(backupfolder_uncompr, std::string());
 	SET_SETTING(no_images);
 	SET_SETTING(no_file_backups);
 	SET_SETTING(autoshutdown);
@@ -356,6 +357,16 @@ namespace
 		}
 	}
 
+	std::string removeTrailingSep(const std::string& val)
+	{
+		if(val.size()>1
+			&& val.find_last_of(os_file_sep())==val.size()-os_file_sep().size())
+		{
+			return val.substr(0, val.size()-os_file_sep().size());
+		}
+		return val;
+	}
+
 	std::string fixupBackupfolder(const std::string val, ServerBackupDao& backupdao, ServerSettings &server_settings, bool& changed_backupfolder)
 	{
 		if(val!=server_settings.getSettings()->backupfolder)
@@ -364,15 +375,7 @@ namespace
 			changed_backupfolder = true;
 		}
 
-		if(val.find_last_of(os_file_sep())==val.size()-os_file_sep().size()
-			&& val.size()>1)
-		{
-			return val.substr(0, val.size()-os_file_sep().size());
-		}
-		else
-		{
-			return val;
-		}
+		return removeTrailingSep(val);
 	}
 }
 
@@ -397,6 +400,21 @@ void saveGeneralSettings(str_map &POST, IDatabase *db, ServerBackupDao& backupda
 				os_create_dir("/etc/urbackup");
 				writestring((val), "/etc/urbackup/backupfolder");
 #endif
+			}
+			else if(settings[i]=="backupfolder_uncompr")
+			{
+				val = removeTrailingSep(trim(val));
+				str_map::iterator it_main=POST.find("backupfolder");
+				std::string main_folder = it_main!=POST.end() ? removeTrailingSep(UnescapeSQLString(it_main->second))
+					: server_settings.getSettings()->backupfolder;
+				if(val==main_folder)
+				{
+					val.clear();
+				}
+				if((val.empty() ? main_folder : val)!=server_settings.getSettings()->backupfolder_uncompr)
+				{
+					changed_backupfolder = true;
+				}
 			}
 			updateSetting(settings[i], val, q_get, q_update, q_insert);
 		}
@@ -984,8 +1002,7 @@ ACTION_IMPL(settings)
 					obj.set("memberof", backupdao.getClientGroup(t_clientid).value);
 				}
 
-				ret.set("cowraw_available", BackupServer::isImageSnapshotsEnabled()
-					|| BackupServer::canReflink() );
+				ret.set("cowraw_available", BackupServer::canCowRawImages());
 				ret.set("settings",  obj);
 				
 				sa="clientsettings";
@@ -1186,8 +1203,7 @@ ACTION_IMPL(settings)
 				obj.set("ONLY_WIN32_END","-->");
 				#endif //_WIN32
 
-				ret.set("cowraw_available", BackupServer::isImageSnapshotsEnabled()
-					|| BackupServer::canReflink() );
+				ret.set("cowraw_available", BackupServer::canCowRawImages());
 				ret.set("settings", obj);
 			}
 		}

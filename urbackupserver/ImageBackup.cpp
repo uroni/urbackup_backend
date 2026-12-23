@@ -275,6 +275,11 @@ bool ImageBackup::doBackup()
 		}
 		
 		SBackup last=getLastImage(letter, incremental_to_last);
+		if(last.incremental!=-2 && !canUseParentImage(last.path, cowraw_format))
+		{
+			ServerLogger::Log(logid, "Last image backup is not in the current image backup folder", LL_INFO);
+			last.incremental=-2;
+		}
 		if(last.incremental==-2)
 		{
 			synthetic_full=false;
@@ -1653,7 +1658,8 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 									db->EndTransaction();
 
 									if (image_file_format == image_file_format_cowraw
-										&& BackupServer::getSnapshotMethod(true)!= BackupServer::ESnapshotMethod_None)
+										&& BackupServer::getSnapshotMethod(true)!= BackupServer::ESnapshotMethod_None
+										&& !BackupServer::isImageFolderSeparate())
 									{
 										if(!SnapshotHelper::makeReadonly(true, clientname, backuppath_single))
 										{
@@ -2267,6 +2273,23 @@ int64 ImageBackup::updateNextblock(int64 nextblock, int64 currblock, sha256_ctx 
 	return nextblock+1;
 }
 
+bool ImageBackup::canUseParentImage(const std::string& path, bool cowraw_format)
+{
+	SSettings* settings = server_settings->getSettings();
+
+	if (cowraw_format)
+	{
+		return BackupServer::useImageSnapshots() ?
+			BackupServer::isSnapshotImage(settings->backupfolder, clientname, path)
+			: settings->isInImageFolder(path);
+	}
+
+	//VHD(X) files reference their parent via a path relative to the folder of the client
+	std::string client_folder = settings->backupfolder_uncompr + os_file_sep() + clientname + os_file_sep();
+	return FileExists(client_folder + ExtractFileName(ExtractFilePath(path)) + os_file_sep() + ExtractFileName(path))
+		|| FileExists(client_folder + ExtractFileName(path));
+}
+
 std::string ImageBackup::constructImagePath(const std::string &letter, std::string image_file_format, std::string pParentvhd)
 {
 	bool full_backup = pParentvhd.empty();
@@ -2288,7 +2311,13 @@ std::string ImageBackup::constructImagePath(const std::string &letter, std::stri
 	strftime(buffer, 500, "%y%m%d-%H%M", t);
 	std::string backupfolder_uncompr=server_settings->getSettings()->backupfolder_uncompr;
 	backuppath_single = std::string(buffer) + "_Image_" + letter;
-	std::string image_folder = backupfolder_uncompr + os_file_sep() + clientname + os_file_sep() + backuppath_single;
+	std::string client_folder = backupfolder_uncompr + os_file_sep() + clientname;
+	if (!os_create_dir(os_file_prefix(client_folder)) && !os_directory_exists(os_file_prefix(client_folder)))
+	{
+		ServerLogger::Log(logid, "Could not create or read directory for image backups at \"" + client_folder + "\". " + os_last_error_str(), LL_ERROR);
+		return std::string();
+	}
+	std::string image_folder = client_folder + os_file_sep() + backuppath_single;
 	std::string imgpath = image_folder + os_file_sep() + "Image_"+letter+"_"+(std::string)buffer;
 	bool create_folder = true;
 	if(image_file_format==image_file_format_vhd)
@@ -2307,8 +2336,9 @@ std::string ImageBackup::constructImagePath(const std::string &letter, std::stri
 	{
 		imgpath+=".raw";
 		create_folder = false;
-		if (BackupServer::getSnapshotMethod(true) == BackupServer::ESnapshotMethod_None
-			&& BackupServer::canReflink())
+		if ( (BackupServer::getSnapshotMethod(true) == BackupServer::ESnapshotMethod_None
+				|| BackupServer::isImageFolderSeparate())
+			&& BackupServer::canReflinkImages())
 		{
 			create_folder = true;
 		}
@@ -2378,8 +2408,9 @@ std::string ImageBackup::constructImagePath(const std::string &letter, std::stri
 		std::string parent_backuppath_single = ExtractFileName(ExtractFilePath(pParentvhd));
 		std::string parent_fn = ExtractFileName(pParentvhd);
 
-		if (BackupServer::getSnapshotMethod(true) == BackupServer::ESnapshotMethod_None
-			&& BackupServer::canReflink() )
+		if ( (BackupServer::getSnapshotMethod(true) == BackupServer::ESnapshotMethod_None
+				|| BackupServer::isImageFolderSeparate())
+			&& BackupServer::canReflinkImages() )
 		{
 			if (!os_create_hardlink(imgpath, pParentvhd,
 				true, NULL))
@@ -2465,7 +2496,7 @@ std::string ImageBackup::constructImagePath(const std::string &letter, std::stri
 	if (free_space != -1 && free_space<minfreespace_image)
 	{
 		ServerLogger::Log(logid, "Not enough free space. Cleaning up.", LL_INFO);
-		if (!ServerCleanupThread::cleanupSpace(minfreespace_image))
+		if (!ServerCleanupThread::cleanupSpace(minfreespace_image, false, ECleanupStorage_Images))
 		{
 			ServerLogger::Log(logid, "Could not free space for image. NOT ENOUGH FREE SPACE.", LL_ERROR);
 			return std::string();

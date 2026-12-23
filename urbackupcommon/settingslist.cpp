@@ -234,6 +234,7 @@ std::vector<std::string> getGlobalSettingsList(void)
 {
 	std::vector<std::string> ret;
 	ret.push_back("backupfolder");
+	ret.push_back("backupfolder_uncompr");
 	ret.push_back("no_images");
 	ret.push_back("no_file_backups");
 	ret.push_back("autoshutdown");

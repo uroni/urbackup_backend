@@ -101,6 +101,14 @@ namespace
 		}
 	}
 
+	bool can_write_image_folder(const std::string& image_folder)
+	{
+		std::string testfolder = os_file_prefix(image_folder + os_file_sep() + "testfolderHvfgh---dFFoeRRRf");
+		return os_directory_exists(os_file_prefix(image_folder))
+			&& (os_directory_exists(testfolder) || os_create_dir(testfolder))
+			&& os_remove_dir(testfolder);
+	}
+
 	void access_dir_checks(IDatabase* db, ServerSettings& settings, std::string backupfolder, std::string backupfolder_uncompr,
 		JSON::Object& ret)
 	{
@@ -115,7 +123,7 @@ namespace
 		}
 #endif
 
-		if (backupfolder.empty() || !os_directory_exists(os_file_prefix(backupfolder)) || !os_directory_exists(os_file_prefix(backupfolder_uncompr)))
+		if (backupfolder.empty() || !os_directory_exists(os_file_prefix(backupfolder)))
 		{
 			if (!backupfolder.empty())
 			{
@@ -148,6 +156,18 @@ namespace
 
 #ifndef _WIN32
 			ret.set("detail_err_str", access_err_details(settings.getSettings()->backupfolder));
+#endif
+		}
+		else if (backupfolder_uncompr != backupfolder && !can_write_image_folder(backupfolder_uncompr))
+		{
+			ret.set("system_err", os_last_error_str());
+			ret.set("dir_error", true);
+			ret.set("dir_error_ext", "err_image_folder_not_accessible");
+			ret.set("dir_error_hint", "The separate folder for image backups does not exist or is not writable. "
+				"Please check \"Image backup storage path\" in the settings.");
+			add_stop_show(db, ret, "dir_error_image_folder");
+#ifndef _WIN32
+			ret.set("detail_err_str", access_err_details(backupfolder_uncompr));
 #endif
 		}
 		else if (!os_directory_exists(os_file_prefix(backupfolder + os_file_sep() + "clients")) && !os_create_dir(os_file_prefix(backupfolder + os_file_sep() + "clients")))

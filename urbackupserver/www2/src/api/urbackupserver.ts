@@ -1316,6 +1316,7 @@ class UrBackupServer {
   generalSettingsList = () => {
     return [
       "backupfolder", // Folder where backups are stored : string
+      "backupfolder_uncompr", // Separate folder for image backups, empty if same as backupfolder : string
       "no_images", // Switch if image backups should be disabled : boolean
       "no_file_backups", // Switch if file backups should be disabled : boolean
       "autoshutdown", // Switch if autoshutdown should be enabled : boolean

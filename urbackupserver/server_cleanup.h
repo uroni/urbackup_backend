@@ -24,6 +24,12 @@ enum ECleanupAction
 	ECleanupAction_RemoveUnknown
 };
 
+enum ECleanupStorage
+{
+	ECleanupStorage_Files,
+	ECleanupStorage_Images
+};
+
 struct CleanupAction
 {
 	//None
@@ -49,8 +55,8 @@ struct CleanupAction
 	}
 
 	//Free minspace
-	CleanupAction(int64 minspace, bool *result, bool cleanup_other)
-		: action(ECleanupAction_FreeMinspace), minspace(minspace), result(result), cleanup_other(cleanup_other)
+	CleanupAction(int64 minspace, bool *result, bool cleanup_other, ECleanupStorage storage)
+		: action(ECleanupAction_FreeMinspace), minspace(minspace), result(result), cleanup_other(cleanup_other), storage(storage)
 	{
 	}
 
@@ -67,6 +73,7 @@ struct CleanupAction
 	int backupid;
 	bool force_remove;
 	bool cleanup_other;
+	ECleanupStorage storage;
 
 	int64 minspace;
 	bool *result;
@@ -81,7 +88,9 @@ public:
 
 	void operator()(void);
 
-	static bool cleanupSpace(int64 minspace, bool do_cleanup_other=false);
+	static bool cleanupSpace(int64 minspace, bool do_cleanup_other=false, ECleanupStorage storage=ECleanupStorage_Files);
+
+	static bool hasSeparateImageStorage(ServerSettings& settings);
 
 	static void removeUnknown(void);
 
@@ -118,9 +127,13 @@ public:
 private:
 
 	void do_cleanup(void);
-	bool do_cleanup(int64 minspace, bool do_cleanup_other=false);
+	bool do_cleanup(int64 minspace, bool do_cleanup_other, ECleanupStorage storage);
+
+	void cleanup_soft_quota(ServerSettings& settings, ECleanupStorage storage, bool separate_storage);
 
 	void do_remove_unknown(void);
+
+	void remove_unknown_image_folders(const std::string& client_folder, int clientid);
 
 	bool correct_target(const std::string& backupfolder, std::string& target);
 
@@ -130,9 +143,9 @@ private:
 
 	int max_removable_incr_images(ServerSettings& settings, int backupid, int del_in_stack);
 
-	bool cleanup_one_imagebackup_client(int clientid, int64 minspace, int& imagebid);
+	bool cleanup_one_imagebackup_client(int clientid, int64 minspace, int& imagebid, const ECleanupStorage* only_storage=NULL);
 
-	void cleanup_images(int64 minspace=-1);
+	void cleanup_images(int64 minspace=-1, ECleanupStorage storage=ECleanupStorage_Files);
 
 	void cleanup_files(int64 minspace=-1);
 
@@ -174,7 +187,7 @@ private:
 	
 	int64 getImageSize(int backupid);
 
-	int hasEnoughFreeSpace(int64 minspace, ServerSettings *settings);
+	int hasEnoughFreeSpace(int64 minspace, ServerSettings *settings, ECleanupStorage storage);
 
 	bool truncate_files_recurisve(std::string path);
 

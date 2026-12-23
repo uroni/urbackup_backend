@@ -663,6 +663,10 @@ with "general\_settings" rights.
 
 The backup storage path is where all backup data is saved. To function properly all of this directories' content must lie on the same file system (otherwise hard links cannot be created). How much space is available on this file system for UrBackup determines partly how many backups can be made and when UrBackup starts deleting old backups. Default: "".
 
+\subsubsection{Image backup storage path}
+
+Separate folder for image backups. It can be on a different disk or file system than the backup storage path. UrBackup then frees up space on the two storages independently: if there is not enough space on one of them, only backups on that storage are deleted. ``Global soft filesystem quota'' is applied to each storage separately. Existing image backups stay where they are, and the next image backup of each volume is a full one. Copy-on-write raw images in a separate folder use reflinks instead of btrfs/ZFS snapshots, so they are only available if the file system of that folder supports reflinks (e.g. btrfs or XFS). Default: ``'' (Image backups are saved to the backup storage path.)
+
 \subsubsection{Server URL}
 
 URL to which the client will browse if a user selects ``Access/restore backups''. For example ``http://backups.company.com:55414/''. Default: ``'' (If empty ``Access/restore backups'' will not be available on the clients.)
