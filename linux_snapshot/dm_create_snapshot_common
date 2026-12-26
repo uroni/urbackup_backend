@@ -156,11 +156,12 @@ then
 	ERA_RESET=1
 	touch "$ERA_RESET_MARKER"
 	sync -f "$ERA_RESET_MARKER" 2>/dev/null || sync
-	META_SIZE=$(( (((DEV_SIZE*4)/1024)/512)*512 + 3*1024*1024 ))
-	if [ $META_SIZE -lt $((4*1024*1024)) ]
-	then
-		META_SIZE=$((4*1024*1024))
-	fi
+	# 9 bytes per 512KiB era block: Two copies of the era array (4 bytes per block), because digesting
+	# a writeset while a metadata snapshot is held can copy all of it, plus writesets (1 bit per block)
+	# and btree overhead. 8MiB for everything else, including what --print-dm-file-extents loses by
+	# rounding extents to 1MiB. dm-era fails all writes to the volume if it runs out of metadata space.
+	META_SIZE=$(( ((DEV_SIZE+1023)/1024)*9 + 8*1024*1024 ))
+	META_SIZE=$(( ((META_SIZE+1048575)/1048576)*1048576 ))
 
 	if [ -e "$SNAP_MOUNTPOINT/$ERA_META_FN" ]
 	then
