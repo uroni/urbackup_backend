@@ -240,6 +240,12 @@ _u32 CompressedFile::Read( char* buffer, _u32 bsize, bool *has_error)
 		}
 	}
 
+	//Block can be in the cache without being part of the file if writing it failed
+	if(currentPosition>=filesize)
+	{
+		return 0;
+	}
+
 	size_t canRead = bsize;
 	if(cacheSize<canRead)
 		canRead = cacheSize;
