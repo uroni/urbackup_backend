@@ -702,8 +702,8 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 	if(!pParentvhd.empty())
 		has_parent=true;
 
-	sha256_ctx shactx;
-	sha256_init(&shactx);
+	// Hashing in this thread would limit the image backup speed
+	AsyncSha256 shactx(static_cast<size_t>(vhd_blocksize));
 
 	_i64 transferred_bytes=0;
 	_i64 transferred_bytes_real=0;
@@ -1277,17 +1277,17 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 					csize+=sha_size;
 					if(r>=csize)
 					{
-						sha256_init(&shactx);
-						sha256_update(&shactx, (unsigned char*)&buffer[off_start], (unsigned int)csize-sha_size);
+						shactx.init();
+						shactx.update((unsigned char*)&buffer[off_start], (unsigned int)csize-sha_size);
 						unsigned char dig[sha_size];
-						sha256_final(&shactx, dig);
+						shactx.finalize(dig);
 						if(memcmp(dig, &buffer[off], sha_size)!=0)
 						{
 							ServerLogger::Log(logid, "Checksum for first packet wrong. Stopping image backup.", LL_ERROR);
 							goto do_image_cleanup;
 						}
 						off+=sha_size;
-						sha256_init(&shactx);
+						shactx.init();
 					}
 					else
 					{
@@ -1329,7 +1329,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 				if(bitmap_read<bitmap_size)
 				{
 					size_t toread = (std::min)(bitmap_size - bitmap_read, r-off);
-					sha256_update(&shactx, (unsigned char*)&buffer[off], (unsigned int)toread);
+					shactx.update((unsigned char*)&buffer[off], (unsigned int)toread);
 				}
 				
 				bitmap_size += sha_size;
@@ -1356,7 +1356,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 						bitmap_file->Read(dig_recv, sha_size);
 
 						unsigned char dig[sha_size];
-						sha256_final(&shactx, dig);
+						shactx.finalize(dig);
 
 						if (memcmp(dig, dig_recv, sha_size) != 0)
 						{
@@ -1365,7 +1365,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 						}
 					}
 					
-					sha256_init(&shactx);
+					shactx.init();
 					transfer_state = ETransferState_Image;
 					transfer_bitmap = false;
 					bitmap_file.reset();
@@ -1480,7 +1480,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 								blocksize, mbr_offset, vhd_blocksize, warned_about_parenthashfile_error,
 								-1, vhdfile, 0);
 
-							sha256_update(&shactx, (unsigned char *)blockdata, blocksize);
+							shactx.update((unsigned char *)blockdata, blocksize);
 
 							vhdfile->writeBuffer(mbr_offset+currblock*blocksize, blockdata, blocksize);
 							blockdata=vhdfile->getBuffer();
@@ -1488,9 +1488,9 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 							if(nextblock%vhd_blocksize==0 && nextblock!=0)
 							{
 								//Server->Log("Hash written "+convert(currblock), LL_DEBUG);
-								sha256_final(&shactx, verify_checksum);
+								shactx.finalize(verify_checksum);
 								hashfile->Write((char*)verify_checksum, sha_size);
-								sha256_init(&shactx);
+								shactx.init();
 							}
 
 							if(vhdfile->hasError())
@@ -1544,7 +1544,7 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 								{
 									//Server->Log("Hash written "+convert(nextblock), LL_INFO);
 									unsigned char dig[sha_size];
-									sha256_final(&shactx, dig);
+									shactx.finalize(dig);
 									hashfile->Write((char*)dig, sha_size);
 								}
 							}
@@ -1733,13 +1733,13 @@ bool ImageBackup::doImage(const std::string &pLetter, const std::string &pParent
 										nextblock=updateNextblock(nextblock, hblock-1, &shactx, zeroblockdata.data(), has_parent,
 											hashfile, parenthashfile, blocksize, mbr_offset,
 											vhd_blocksize, warned_about_parenthashfile_error, -1, vhdfile, 1);
-										sha256_update(&shactx, zeroblockdata.data(), blocksize);						
+										shactx.update(zeroblockdata.data(), blocksize);						
 									}
 									if( (nextblock%vhd_blocksize==0 || hblock==blocks) && nextblock!=0)
 									{
-										sha256_final(&shactx, verify_checksum);
+										shactx.finalize(verify_checksum);
 										hashfile->Write((char*)verify_checksum, sha_size);
-										sha256_init(&shactx);
+										shactx.init();
 									}
 								}
 
@@ -2122,7 +2122,7 @@ bool ImageBackup::writeGPT(ServerVHDWriter* vhdfile, uint64 volsize, unsigned in
 	return true;
 }
 
-int64 ImageBackup::updateNextblock(int64 nextblock, int64 currblock, sha256_ctx *shactx, unsigned char *zeroblockdata, bool parent_fn,
+int64 ImageBackup::updateNextblock(int64 nextblock, int64 currblock, AsyncSha256 *shactx, unsigned char *zeroblockdata, bool parent_fn,
 	IFile *hashfile, IFile *parenthashfile, unsigned int blocksize,
 	int64 mbr_offset, int64 vhd_blocksize, bool& warned_about_parenthashfile_error, int64 empty_vhdblock_start,
 	ServerVHDWriter* vhdfile, int64 trim_add)
@@ -2154,15 +2154,15 @@ int64 ImageBackup::updateNextblock(int64 nextblock, int64 currblock, sha256_ctx 
 					trim_start_block = nextblock;
 				}
 
-				sha256_update(shactx, zeroblockdata, blocksize);
+				shactx->update(zeroblockdata, blocksize);
 				++nextblock;
 
 				if(nextblock%vhd_blocksize==0 && nextblock!=0)
 				{
 					unsigned char dig[sha_size];
-					sha256_final(shactx, dig);
+					shactx->finalize(dig);
 					hashfile->Write((char*)dig, sha_size);
-					sha256_init(shactx);
+					shactx->init();
 					break;
 				}
 			}
@@ -2226,14 +2226,14 @@ int64 ImageBackup::updateNextblock(int64 nextblock, int64 currblock, sha256_ctx 
 			trim_start_block = nextblock;
 		}
 
-		sha256_update(shactx, zeroblockdata, blocksize);
+		shactx->update(zeroblockdata, blocksize);
 		++nextblock;
 		if(nextblock%vhd_blocksize==0 && nextblock!=0)
 		{
 			unsigned char dig[sha_size];
-			sha256_final(shactx, dig);
+			shactx->finalize(dig);
 			hashfile->Write((char*)dig, sha_size);
-			sha256_init(shactx);
+			shactx->init();
 		}
 	}
 	
