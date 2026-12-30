@@ -209,7 +209,7 @@ bool has_snapshot_origin(const std::string& dev, bool& ret, uint64_t& start, uin
     return true;
 }
 
-bool get_era(const std::string& dev, int64_t& era)
+bool get_era(const std::string& dev, int64_t& era, int64_t& meta_free)
 {
     struct dm_task* dmt;
     if (!(dmt = dm_task_create(DM_DEVICE_STATUS)))
@@ -264,6 +264,18 @@ bool get_era(const std::string& dev, int64_t& era)
                 {
                     ret = true;
                 }
+
+                std::vector<std::string> used_total;
+                Tokenize(toks[1], used_total, "/");
+                if (used_total.size() == 2)
+                {
+                    meta_free = watoi64(used_total[1]) - watoi64(used_total[0]);
+                }
+                else
+                {
+                    ret = false;
+                    std::cerr << "Unable to parse era metadata usage" << std::endl;
+                }
             }
         }
 
@@ -272,6 +284,19 @@ bool get_era(const std::string& dev, int64_t& era)
     dm_task_destroy(dmt);
 
     return ret;
+}
+
+// Free 4KiB dm-era metadata blocks needed for one backup, with 512KiB era blocks (see
+// dm_create_snapshot_common). While the client holds the metadata snapshot, digesting a writeset
+// can copy the whole era array (1018 eras per leaf), and three more writesets (32576 bits per
+// leaf) can be allocated.
+int64_t era_min_free_metadata(uint64_t dev_size)
+{
+    int64_t era_blocks = (dev_size + 1023) / 1024;
+    int64_t era_leaves = era_blocks / 1018 + 1;
+    int64_t era_nodes = era_leaves / 100 + 2;
+    int64_t writeset_blocks = era_blocks / 32576 + 3;
+    return era_leaves + era_nodes + 3 * writeset_blocks + 64;
 }
 
 struct DMResumeDev
@@ -327,9 +352,16 @@ bool do_create_dm_snapshot(const std::string& dev, const std::string& dev_clone,
     DMResumeDev resume_dev(dev, cookie);
 
     int64_t init_era;
-    if (!get_era(dev_clone, init_era))
+    int64_t meta_free = 0;
+    if (!get_era(dev_clone, init_era, meta_free))
     {
         std::cout << "No dm-era device. CBT not available." << std::endl;
+    }
+    else if (meta_free < era_min_free_metadata(dev_size))
+    {
+        // If dm-era runs out of metadata space it fails all further writes to the volume
+        std::cout << "Not enough free dm-era metadata space (" << meta_free << " blocks free, "
+            << era_min_free_metadata(dev_size) << " needed). CBT not available." << std::endl;
     }
     else if (!do_message(dev_clone, "checkpoint"))
     {
@@ -345,7 +377,7 @@ bool do_create_dm_snapshot(const std::string& dev, const std::string& dev_clone,
         while (getTimeMS() - starttime < 60000)
         {
             int64_t curr_era;
-            if (get_era(dev_clone, curr_era)
+            if (get_era(dev_clone, curr_era, meta_free)
                 && curr_era > init_era)
             {
                 era_update = true;
