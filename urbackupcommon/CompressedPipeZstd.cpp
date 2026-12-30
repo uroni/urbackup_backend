@@ -199,7 +199,7 @@ size_t CompressedPipeZstd::ProcessToBuffer(char *buffer, size_t bsize, bool from
 
 		if(inf_in_last.size==inf_in_last.pos && outBuffer.pos!= outBuffer.size)
 		{
-			input_buffer_size=0;
+			inputBufferConsumed();
 		}
 
 		return used;
@@ -235,10 +235,23 @@ size_t CompressedPipeZstd::ProcessToBuffer(char *buffer, size_t bsize, bool from
 
 	if(inf_in_last.size == inf_in_last.pos && outBuffer.pos != outBuffer.size)
 	{
-		input_buffer_size=0;
+		inputBufferConsumed();
 	}
 
 	return used;
+}
+
+void CompressedPipeZstd::inputBufferConsumed()
+{
+	if (input_buffer_size == input_buffer.size()
+		&& input_buffer.size() == init_comp_buffer_size)
+	{
+		// Reads fill the small initial buffer, so more data is likely waiting.
+		// Everything in it was decompressed, i.e. it is not referenced anymore
+		input_buffer.resize(input_buffer.size() + output_incr_size_init);
+	}
+
+	input_buffer_size = 0;
 }
 
 
