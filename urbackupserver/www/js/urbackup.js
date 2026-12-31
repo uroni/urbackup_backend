@@ -290,7 +290,7 @@ function try_anonymous_login(data)
 				g.data_f=ndata;
 			}
 			
-			if(data.admin_only)
+			if(data.admin_only && !data.ldap_enabled)
 			{
 				I('username_row').style.display="none";
 				I('username').value = data.admin_only;
