@@ -98,6 +98,33 @@ static void switch_to_user(uid_t uid)
 	}
 }
 
+// Keep the upstream environment isolation for privileged children of a non-root caller.
+static void prepare_child_env(bool switch_user, uid_t uid)
+{
+	const bool forward = getuid() == 0 || (switch_user && uid != 0);
+	const char* names[] = {
+		"LIBGUESTFS_BACKEND", "LIBGUESTFS_BACKEND_SETTINGS",
+		"LIBGUESTFS_PATH", "LIBGUESTFS_CACHEDIR", "LIBGUESTFS_TMPDIR",
+		"LIBGUESTFS_DEBUG", "LIBGUESTFS_TRACE", "TMPDIR", NULL
+	};
+	std::vector<std::string> values;
+	for(size_t i=0; forward && names[i]; ++i)
+	{
+		const char* value = getenv(names[i]);
+		if(value)
+			values.push_back(std::string(names[i]) + "=" + value);
+	}
+	environ = new char*[1]();
+	if(switch_user)
+		switch_to_user(uid);
+	for(size_t i=0; i<values.size(); ++i)
+	{
+		size_t pos = values[i].find('=');
+		if(setenv(values[i].substr(0, pos).c_str(), values[i].c_str()+pos+1, 1))
+			_exit(127);
+	}
+}
+
 static int exec_wait_v(bool switch_user, uid_t uid, const std::string& path, bool keep_stdout, va_list vl)
 {
 	std::vector<char*> args;
@@ -116,9 +143,6 @@ static int exec_wait_v(bool switch_user, uid_t uid, const std::string& path, boo
 	
 	if(child_pid==0)
 	{
-		environ = new char*[1];
-		*environ=NULL;
-		
 		if(!keep_stdout)
 		{
 			int nullfd = open("/dev/null", O_WRONLY);
@@ -141,10 +165,7 @@ static int exec_wait_v(bool switch_user, uid_t uid, const std::string& path, boo
 			}
 		}
 		
-		if(switch_user)
-		{
-			switch_to_user(uid);
-		}
+		prepare_child_env(switch_user, uid);
 
 		int rc = execvp(path.c_str(), args.data());
 		exit(rc);
@@ -188,9 +209,6 @@ static int exec_wait_v(bool switch_user, uid_t uid, const std::string& path, std
 	
 	if(child_pid==0)
 	{
-		environ = new char*[1];
-		*environ=NULL;
-		
 		close(pipefd[0]);
 		
 		if(dup2(pipefd[1], 1)==-1)
@@ -205,10 +223,7 @@ static int exec_wait_v(bool switch_user, uid_t uid, const std::string& path, std
 		
 		close(pipefd[1]);
 		
-		if(switch_user)
-		{
-			switch_to_user(uid);
-		}
+		prepare_child_env(switch_user, uid);
 
 		int rc = execvp(path.c_str(), args.data());
 		exit(rc);
@@ -651,6 +666,40 @@ bool mount_mdconfig(const std::string& imagepath, int partition)
 }
 #endif
 
+#ifdef __linux__
+// Define URBACKUP_USE_GUESTMOUNT to select the upstream VHD backend.
+static bool cleanup_mount(const std::string& path, bool guest)
+{
+	if(guest && !exec_wait_as(getuid(), "guestunmount", true, path.c_str(), NULL))
+		return true;
+	if(!exec_wait_as(getuid(), "fusermount", true, "-u", path.c_str(), NULL))
+		return true;
+	if(!exec_wait(umount_path, true, path.c_str(), NULL))
+		return true;
+	return !exec_wait_as(getuid(), "fusermount", true, "-u", "-z", path.c_str(), NULL)
+		|| !exec_wait(umount_path, true, "-l", path.c_str(), NULL);
+}
+
+static bool prepare_mount_dir(const std::string& path, bool guest)
+{
+	struct stat st;
+	if(lstat(path.c_str(), &st)==0)
+	{
+		if(!S_ISDIR(st.st_mode))
+			return false;
+	}
+	else if(errno==ENOENT)
+		return os_create_dir(path);
+	else if(errno!=ENOTCONN && errno!=EACCES)
+		return false;
+
+	cleanup_mount(path, guest);
+	if(lstat(path.c_str(), &st)==0)
+		return S_ISDIR(st.st_mode);
+	return errno==ENOENT && os_create_dir(path);
+}
+#endif
+
 bool mount_image(const std::string& imagepath, int partition, int64 offset, int64 length)
 {
 	std::string ext = findextension(imagepath);
@@ -672,6 +721,10 @@ bool mount_image(const std::string& imagepath, int partition, int64 offset, int6
 			mountpoint+=convert(partition);
 		}
 
+#if defined(__linux__)
+		if(!prepare_mount_dir(mountpoint, true))
+			return false;
+#else
 		if(os_directory_exists(mountpoint) || errno==EACCES || errno==ENOTCONN ) 
 		{
 			exec_wait("guestunmount", true, mountpoint.c_str(), NULL);
@@ -684,6 +737,7 @@ bool mount_image(const std::string& imagepath, int partition, int64 offset, int6
 			return false;
 		}
 
+#endif
 		chown_dir(mountpoint);
 		
 		std::string devpoint = ExtractFilePath(imagepath)+"/device";
@@ -693,6 +747,13 @@ bool mount_image(const std::string& imagepath, int partition, int64 offset, int6
 			devpoint+=convert(partition);
 		}
 
+#if defined(__linux__)
+		if(!prepare_mount_dir(devpoint, false))
+		{
+			os_remove_dir(mountpoint);
+			return false;
+		}
+#else
 		if(os_directory_exists(devpoint) || errno==EACCES || errno==ENOTCONN )
 		{
 			if(exec_wait("fusermount", true, "-u", devpoint.c_str(), NULL))
@@ -709,8 +770,23 @@ bool mount_image(const std::string& imagepath, int partition, int64 offset, int6
 			return false;
 		}
 
+#endif
 		chown_dir(devpoint);
 		
+#if defined(__linux__) && !defined(URBACKUP_USE_GUESTMOUNT)
+		std::string mount_options = "ro,nosuid,nodev,noexec";
+		passwd* user_info = getpwnam("urbackup");
+		if(user_info)
+			mount_options += ",uid="+convert(user_info->pw_uid)+",gid="+convert(user_info->pw_gid)+",allow_other";
+
+		ubuntu_guestmount_fix();
+		std::string mount_stdout;
+		int rc = exec_wait_as(0, find_urbackupsrv_cmd(), mount_stdout, "mount-vhd",
+			"-f", imagepath.c_str(), "-m", mountpoint.c_str(), "-t", devpoint.c_str(),
+			"-o", mount_options.c_str(), NULL);
+		std::cout << mount_stdout;
+		if(rc)
+#else
 		std::string mount_options="";
 		passwd* user_info = getpwnam("urbackup");
 		if(user_info)
@@ -730,13 +806,20 @@ bool mount_image(const std::string& imagepath, int partition, int64 offset, int6
 		ubuntu_guestmount_fix();
 
 		if(exec_wait(find_urbackupsrv_cmd(), true, "mount-vhd", "-f", imagepath.c_str(), "-m", mountpoint.c_str(), "-t", devpoint.c_str(), "-o", mount_options.c_str(), "--guestmount", "-u", guestmount_user.c_str(), NULL))
+#endif
 		{
 			std::cout << "UrBackup mount process returned non-zero return code" << std::endl;
+#if defined(__linux__)
+			cleanup_mount(mountpoint, true);
+			cleanup_mount(devpoint, false);
+			os_remove_dir(mountpoint);
+#else
 			os_remove_dir(mountpoint);
 			if(exec_wait("fusermount", true, "-u", devpoint.c_str(), NULL))
 			{
 				exec_wait("fusermount", true, "-u", "-z", devpoint.c_str(), NULL);
 			}
+#endif
 			os_remove_dir(devpoint);
 			return false;
 		}
@@ -772,7 +855,7 @@ bool unmount_image(const std::string& imagepath, int partition)
 #ifdef __linux__
 		std::cout << "Guestunmount..." << std::endl;
 		//Unmount as the user that mounted it (the calling server user, see mount_linux_loop and mount-vhd)
-		if(exec_wait_as(getuid(), "guestunmount", true, mountpoint.c_str(), NULL))
+		if(!cleanup_mount(mountpoint, true))
 		{
 			std::cerr << "Unmounting \"" << mountpoint << "\" failed." << std::endl;
 			ret = false;
@@ -812,12 +895,16 @@ bool unmount_image(const std::string& imagepath, int partition)
 	
 	if(ext!="raw" && (os_directory_exists(devpoint) || errno==EACCES || errno==ENOTCONN) )
 	{
+#if defined(__linux__)
+		cleanup_mount(devpoint, false);
+#else
 		if(exec_wait("fusermount", true, "-u", devpoint.c_str(), NULL))
 		{
 			exec_wait("fusermount", true, "-u", "-z", devpoint.c_str(), NULL);
 			exec_wait(umount_path, true, devpoint.c_str(), NULL);
 		}
 		
+#endif
 		os_remove_dir(devpoint);
 	}
 	
