@@ -67,6 +67,7 @@ private:
 
 	size_t ProcessToBuffer(char *buffer, size_t bsize, bool fromLast);
 	void ProcessToString(std::string* ret, bool fromLast);
+	void inputBufferConsumed();
 
 	IPipe *cs;
 	char* comp_buffer;
