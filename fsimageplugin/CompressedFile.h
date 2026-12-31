@@ -103,6 +103,9 @@ private:
 
 	bool error;
 
+	//Data of an evicted block was lost. Unlike error this is never reset
+	bool evictError;
+
 	bool finished;
 
 	bool readOnly;

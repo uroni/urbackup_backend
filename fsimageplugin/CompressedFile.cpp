@@ -43,7 +43,7 @@ const size_t c_header_size = sizeof(headerMagic) + sizeof(headerVersionV1_0) + s
 
 
 CompressedFile::CompressedFile( std::string pFilename, int pMode, size_t n_threads)
-	: hotCache(NULL), error(false), currentPosition(0),
+	: hotCache(NULL), error(false), evictError(false), currentPosition(0),
 	  finished(false), filesize(0), noMagic(false),
 	mutex(Server->createMutex()), n_threads(n_threads), numBlockOffsets(0)
 {
@@ -80,7 +80,7 @@ CompressedFile::CompressedFile( std::string pFilename, int pMode, size_t n_threa
 }
 
 CompressedFile::CompressedFile(IFile* file, bool openExisting, bool readOnly, size_t n_threads)
-	: hotCache(NULL), error(false), currentPosition(0),
+	: hotCache(NULL), error(false), evictError(false), currentPosition(0),
 	finished(false), uncompressedFile(file), filesize(0), readOnly(readOnly),
 	noMagic(false), mutex(Server->createMutex()), n_threads(n_threads), numBlockOffsets(0)
 {
@@ -238,6 +238,12 @@ _u32 CompressedFile::Read( char* buffer, _u32 bsize, bool *has_error)
 		{
 			return 0;
 		}
+	}
+
+	//Block can be in the cache without being part of the file if writing it failed
+	if(currentPosition>=filesize)
+	{
+		return 0;
 	}
 
 	size_t canRead = bsize;
@@ -429,7 +435,7 @@ _u32 CompressedFile::Write( const char* buffer, _u32 bsize, bool *has_error)
 		fillCache(currentPosition, false, has_error);
 	}
 
-	if(error)
+	if(error || evictError)
 	{
 		error=false;
 		return 0;
@@ -441,7 +447,7 @@ _u32 CompressedFile::Write( const char* buffer, _u32 bsize, bool *has_error)
 	hotCache->put(currentPosition, buffer, write);
 	currentPosition += write;
 
-	if(error)
+	if(error || evictError)
 	{
 		error=false;
 		return 0;
@@ -536,6 +542,7 @@ void CompressedFile::evictFromLruCache( const SCacheItem& item )
 		error=true;
 		Server->Log("Error while writing compressed data to file", LL_ERROR);
 		IScopedLock lock(mutex.get());
+		evictError=true;
 		returnCompressedBuffer(compBuffer, compBufferIdx);
 		return;
 	}
@@ -665,7 +672,7 @@ bool CompressedFile::finish()
 		}
 	}
 
-	if(!error)
+	if(!error && !evictError)
 	{
 		finished = true;
 		return true;
