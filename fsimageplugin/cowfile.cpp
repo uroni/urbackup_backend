@@ -700,7 +700,8 @@ bool CowFile::hasBitmapRangeNarrow(int64& offset_start, int64& offset_end, uint6
 	{
 		while (offset_start < offset_end)
 		{
-			if (isBitmapSet(offset_end))
+			// offset_end is exclusive. Test the last block inside the range.
+			if (isBitmapSet(offset_end - blocksize))
 			{
 				break;
 			}
@@ -715,9 +716,9 @@ bool CowFile::hasBitmapRangeNarrow(int64& offset_start, int64& offset_end, uint6
 	if(offset_end%trim_blocksize!=0)
 	{
 		offset_end=(offset_end/trim_blocksize+1)*trim_blocksize;
-		if(offset_end>orig_offset_end)
-			offset_end = orig_offset_end;
 	}
+	if(offset_end>orig_offset_end)
+		offset_end = orig_offset_end;
 
 	return ret;
 }
